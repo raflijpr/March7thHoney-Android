@@ -1,6 +1,6 @@
-# March7thHoney 4.7 — Android Localhost Edition
+# March7thHoney 4.8.51 — Android Localhost Edition
 
-Standalone Android (`.apk`) port of [Mar7thDev/March7thHoney](https://github.com/Mar7thDev/March7thHoney) (`4.7` branch) designed for running a local Honkai: Star Rail 4.7.0 server directly on your phone without account registration.
+Standalone Android (`.apk`) port of [Mar7thDev/March7thHoney](https://github.com/Mar7thDev/March7thHoney) (`4.8.51` branch) designed for running a local Honkai: Star Rail 4.8.51 server directly on your phone without account registration.
 
 > **AGPL-3.0 Notice:** This repository is a modified derivative of `Mar7thDev/March7thHoney` and remains licensed under the **GNU Affero General Public License v3.0** ([LICENSE](LICENSE), [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).
 
@@ -19,7 +19,7 @@ Standalone Android (`.apk`) port of [Mar7thDev/March7thHoney](https://github.com
 ## Using the Android APK
 
 1. Download `March7thHoney-<version>-android-arm64.apk` from [Releases](../../releases) and install it on an Android 8.0+ (`arm64-v8a`) device.
-2. Provide `4.7.0` `Resource.bin` (if not already bundled into the release via `RESOURCE_BIN_URL`):
+2. Provide `4.8.51` `Resource.bin` (if not already bundled into the release via `RESOURCE_BIN_URL`):
    - Paste an HTTP/HTTPS `Resource.bin` URL in the app (`Config.json` -> `Path.ResourceDownloadUrl`) and tap **Auto-Download** or **Start Server**; or
    - Place `Resource.bin` into your device's `Downloads` / app external files folder for automatic detection; or
    - Tap **Import File** to select `Resource.bin` manually.
