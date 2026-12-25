@@ -24,7 +24,7 @@ Standalone Android (`.apk`) port of [Mar7thDev/March7thHoney](https://github.com
    - Place `Resource.bin` into your device's `Downloads` / app external files folder for automatic detection; or
    - Tap **Import File** to select `Resource.bin` manually.
 3. Tap **Start Server**.
-4. Configure your HSR `4.7.0` Android client/proxy to connect to `http://127.0.0.1:21000`.
+4. Configure your HSR `4.8.51` Android client/proxy to connect to `http://127.0.0.1:21000`.
 5. Log in with any username and password — you will enter directly as `UID 10001` (`Developer` / GM).
 
 ## Automated APK Releases (GitHub Actions)
