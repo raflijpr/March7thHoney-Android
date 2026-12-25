@@ -30,7 +30,7 @@ Standalone Android (`.apk`) port of [Mar7thDev/March7thHoney](https://github.com
 ## Automated APK Releases (GitHub Actions)
 
 The workflow [`.github/workflows/android-release.yml`](.github/workflows/android-release.yml) automatically:
-- Verifies the solution build (`March7thHoney.sln`) and builds `March7thHoney-<version>-android-arm64.apk` on every push to `4.7`.
+- Verifies the solution build (`March7thHoney.sln`) and builds `March7thHoney-<version>-android-arm64.apk` on every push to `4.8.51`.
 - Publishes a signed GitHub Release with `March7thHoney-<version>-android-arm64.apk` attached whenever you push a `v*` tag (e.g., `v1.0.1`) or run **Actions → Android APK Release → Run workflow**, preserving annotated tag notes in the release description.
 
 Optional repository secrets for persistent custom APK signing and automated `Resource.bin` bundling:
