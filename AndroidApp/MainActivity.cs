@@ -16,7 +16,7 @@ using March7thHoney.ServerHost;
 namespace March7thHoney.AndroidApp;
 
 [Activity(
-    Label = "March7thHoney 4.7",
+    Label = "March7thHoney 4.8.51",
     MainLauncher = true,
     Exported = true,
     LaunchMode = LaunchMode.SingleTop,
@@ -173,7 +173,7 @@ public sealed class MainActivity : Activity
         };
         var title = new TextView(this)
         {
-            Text = "March7thHoney 4.7",
+            Text = "March7thHoney 4.8.51",
             TextSize = 18f
         };
         title.SetTextColor(TextPrimary);
@@ -380,7 +380,7 @@ public sealed class MainActivity : Activity
         {
             Text = "1. Set Resource.bin URL, place Resource.bin in Downloads, or tap Import File.\n" +
                    "2. Tap Start Server (auto-fetches Resource.bin if missing).\n" +
-                   "3. Point your HSR 4.7.0 Android client proxy/patch to 127.0.0.1:21000.\n" +
+                   "3. Point your HSR Android client proxy/patch to 127.0.0.1:21000.\n" +
                    "4. Type any username & password in-game — auto-logs into UID 10001 (GM).",
             TextSize = 12.5f
         };

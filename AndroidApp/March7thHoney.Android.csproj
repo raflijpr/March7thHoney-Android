@@ -8,7 +8,7 @@
     <RootNamespace>March7thHoney.AndroidApp</RootNamespace>
     <AssemblyName>March7thHoney.Android</AssemblyName>
     <ApplicationId>dev.march7th.honey.android</ApplicationId>
-    <ApplicationTitle>March7thHoney 4.7</ApplicationTitle>
+    <ApplicationTitle>March7thHoney 4.8.51</ApplicationTitle>
     <ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
     <ApplicationVersion>2</ApplicationVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
