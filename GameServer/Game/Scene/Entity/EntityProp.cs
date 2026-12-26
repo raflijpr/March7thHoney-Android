@@ -1,6 +1,7 @@
 using March7thHoney.Data.Config.Scene;
 using March7thHoney.Data.Excel;
 using March7thHoney.Database.Scene;
+using March7thHoney.Enums.Mission;
 using March7thHoney.Enums.Scene;
 using March7thHoney.GameServer.Server.Packet.Send.Scene;
 using March7thHoney.Proto;
@@ -10,8 +11,10 @@ namespace March7thHoney.GameServer.Game.Scene.Entity;
 
 public class EntityProp(SceneInstance scene, MazePropExcel excel, GroupInfo group, PropInfo prop) : BaseGameEntity
 {
-    public Position Position { get; set; } = prop.ToPositionProto();
-    public Position Rotation { get; set; } = prop.ToRotationProto();
+    public Position Position { get; set; } =
+        scene.PlaceInGroup(group.Id, prop.ToPositionProto(), prop.ToRotationProto()).Position;
+    public Position Rotation { get; set; } =
+        scene.PlaceInGroup(group.Id, prop.ToPositionProto(), prop.ToRotationProto()).Rotation;
     public SceneInstance Scene { get; set; } = scene;
     public PropStateEnum State { get; set; } = PropStateEnum.Closed;
     public int InstId { get; set; } = prop.ID;
@@ -78,6 +81,7 @@ public class EntityProp(SceneInstance scene, MazePropExcel excel, GroupInfo grou
 
     public async ValueTask SetState(PropStateEnum state, bool sendPacket)
     {
+        var changed = State != state;
         State = state;
         if (sendPacket)
             await Scene.Player.SendPacket(new PacketSceneGroupRefreshScNotify(Scene.Player, this, null,
@@ -93,6 +97,12 @@ public class EntityProp(SceneInstance scene, MazePropExcel excel, GroupInfo grou
         // ChangePropState) is a newly unlocked map waypoint: official SceneGroupRefresh → UnlockTeleportNotify.
         if (state == PropStateEnum.CheckPointEnable && PropInfo.MappingInfoID != 0)
             await Scene.Player.RecordTeleportUnlock(Scene.FloorId, PropInfo.MappingInfoID, sendPacket);
+
+        // Only live transitions count. Building a scene, restoring saved values and repeating a refresh
+        // of an already collected prop must not advance collection achievements.
+        if (changed && sendPacket && Scene.IsLoaded && Scene.Entities.GetValueOrDefault(EntityId) == this &&
+            Scene.Player.MissionManager is { } missions && Scene.Player.QuestManager != null)
+            await missions.HandleFinishType(MissionFinishTypeEnum.PropStateChangeWithSpecificPropId, this);
     }
 }
 

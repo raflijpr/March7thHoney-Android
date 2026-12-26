@@ -90,6 +90,11 @@ public partial class SceneInstance
         return (FloorInfo?.FloorSavedValue ?? []).Select(x => (x.Name, x.DefaultValue));
     }
 
+    private static bool ExposesActivityEntries(MazePlaneExcel plane, int floorId) =>
+        plane.PlaneType is PlaneTypeEnum.Town or PlaneTypeEnum.Maze &&
+        GameData.ContentPackageConfigData.Values.Any(package =>
+            package.MainMissionIDList.Count > 0 && package.TouchesFloor(floorId));
+
     public Dictionary<string, int> BuildClientFloorSavedData()
     {
         var result = new Dictionary<string, int>();
@@ -101,9 +106,7 @@ public partial class SceneInstance
 
         // Preserve the floor-wide activity-entry compatibility defaults. Platform-only stage
         // captures are excluded at prop creation, not by disabling ordinary floor content.
-        var exposeActivityEntries = Excel.PlaneType is PlaneTypeEnum.Town or PlaneTypeEnum.Maze &&
-                                    GameData.ContentPackageConfigData.Values.Any(package =>
-                                        package.MainMissionIDList.Count > 0 && package.TouchesFloor(FloorId));
+        var exposeActivityEntries = ExposesActivityEntries(Excel, FloorId);
         // With missions enabled the main-mission scene/world state belongs to the story's SetFloorSavedValue
         // actions: official 20001001 ships SceneStateByMainMission 0, and forcing 1 made the client (and the
         // server group gate) create the floor's mission-gated groups early.
@@ -117,6 +120,7 @@ public partial class SceneInstance
         foreach (var (key, value) in persisted)
             result[key] = value;
 
+        if (FloorInfo != null) Player.MissionManager?.ApplyActivityEntranceValues(FloorInfo, result);
         return result;
     }
 
@@ -135,7 +139,8 @@ public partial class SceneInstance
     // Initial snapshots and LOADED notifications must describe the same complete group.
     public SceneEntityGroupInfo BuildEntityGroupInfo(int groupId)
     {
-        var group = new SceneEntityGroupInfo { GroupId = (uint)groupId, State = 1 };
+        SyncCarriers();
+        var group = new SceneEntityGroupInfo { GroupId = (uint)groupId, State = GetGroupState(groupId) };
         var properties = FloorInfo?.Groups.GetValueOrDefault(groupId)?.GroupPropertyMap;
         var saved = Player.SceneData!.GroupPropertyData.GetValueOrDefault(FloorId, [])
             .GetValueOrDefault(groupId, []);
@@ -173,8 +178,10 @@ public partial class SceneInstance
             DimensionId = (uint)ResolveDimensionId(),
             GameStoryLineId = (uint)(Player.StoryLineManager?.StoryLineData.CurStoryLineId ?? 0),
             // 4.2.0 client expects SceneInfo.SceneIdentifier to be present during scene sync.
+            ContentId = Player.ActivityManager?.CurrentContentId ?? 0,
             SceneIdentifier = new SceneIdentifier
             {
+                ContentId = Player.ActivityManager?.CurrentContentId ?? 0,
                 FloorId = (uint)FloorId,
                 GameStoryLineId = (uint)(Player.StoryLineManager?.StoryLineData.CurStoryLineId ?? 0)
             }
@@ -249,6 +256,8 @@ public partial class SceneInstance
         // A Divergent Universe room publishes the run's drafted blessings plus the avatar-global maze buffs.
         if (GameModeType == GameModeTypeEnum.TournRogue && Player.RogueTournManager?.RunInstance is { } tournRun)
             sceneInfo.SceneBuffInfoList.AddRange(RogueTourn.RogueTournProtoBuilder.BuildSceneBuffs(tournRun, Player));
+        if (GameModeType == GameModeTypeEnum.RelicRogue && Player.RogueTournManager?.ArchivedRun is { } archive)
+            sceneInfo.SceneBuffInfoList.AddRange(RogueTourn.RogueTournProtoBuilder.BuildSceneBuffs(archive, Player));
 
         return sceneInfo;
     }
