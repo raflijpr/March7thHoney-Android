@@ -104,10 +104,10 @@ internal static class ChallengeHorizRegression
             if (_manager.ToPendingBuffProto() != null) throw new InvalidOperationException("Blessing queue did not drain.");
         }
 
-        private async Task<bool> Enter(int node, IEnumerable<AvatarIdentifier> team)
+        private async Task<bool> Enter(int node, IEnumerable<AvatarIdentifier>? team)
         {
             var frames = await Request(CmdIds.OAECEPJIKLB,
-                new OAECEPJIKLB { CDMFHNGEFCN = (uint)node, KGOLCEDGCLA = Plan(node, team) });
+                new OAECEPJIKLB { CDMFHNGEFCN = (uint)node, KGOLCEDGCLA = team == null ? null : Plan(node, team) });
             var responseAt = frames.FindIndex(frame => frame.Id == CmdIds.ONNGDFEBMCC);
             var sceneAt = frames.FindIndex(frame => frame.Id == CmdIds.EnterSceneByServerScNotify);
             var response = ONNGDFEBMCC.Parser.ParseFrom(frames[responseAt].Body);
@@ -309,6 +309,11 @@ internal static class ChallengeHorizRegression
             var update = await Reply(CmdIds.KEEBIHJANNK, CmdIds.NOLCKCDFBFC, NOLCKCDFBFC.Parser, squadUpdate);
             check("a valid unplayed squad can be replaced without resetting the run",
                 update.JKCOAIGJMMM == 0 && Run.Squad.Count == 8 && Run.Squad.All(m => m.AssistUid == 0));
+            var upgraded = squad.Select(member => member.Clone()).ToArray();
+            upgraded[0].AvatarType = AvatarType.AvatarUpgradeAvailableType;
+            check("an own avatar the client offers at full level joins the squad as an own avatar",
+                _manager.ReplaceSquad(upgraded) == Retcode.RetSucc && Run.Squad.Count == 8 &&
+                Run.Squad[0].AvatarType == (int)AvatarType.AvatarFormalType);
             var beforeReroll = _manager.ToPendingBuffProto();
             var roll = await Reply(CmdIds.HEAMCIPJFCG, CmdIds.NJONCJPPHJN, NJONCJPPHJN.Parser);
             check("the initial blessing offer exposes three candidates and charges only a successful reroll",
@@ -319,7 +324,14 @@ internal static class ChallengeHorizRegression
                 _manager.CheckNodeStart(200, Plan(200, squad.Take(4))).Item1 != Retcode.RetSucc &&
                 _manager.CheckNodeStart(2, Plan(2, squad.Take(4))).Item1 == Retcode.RetChallengeNotUnlock &&
                 _manager.CheckNodeStart(1, Plan(2, squad.Take(4))).Item1 != Retcode.RetSucc);
-            if (!await Enter(1, squad.Take(4))) return;
+            check("a node without a saved team cannot start when the client sends none",
+                _manager.CheckNodeStart(1, null).Item1 == Retcode.RetChallengeLineupEmpty);
+            check("a saved team with a trial avatar passes the preflight without being sent again",
+                _manager.SetPlan(Plan(1, squad.Skip(4))) == Retcode.RetSucc &&
+                _manager.CheckNodeStart(1, null).Item1 == Retcode.RetSucc);
+            if (!await Enter(1, null)) return;
+            check("the node starts with the saved team, trial avatar included",
+                Run.CurrentTeam.Count == 4 && Run.CurrentTeam.Any(member => member.Id == 3711408));
             var fight = await Attack();
             if (fight == null) return;
             await End(fight, stale: true);
@@ -352,8 +364,8 @@ internal static class ChallengeHorizRegression
                 ReferenceEquals(firstBuff, Run.Records[1].BuffedAvatar) && _manager.ToPendingBuffProto() == null);
             await Request(CmdIds.EMDFCGCFNAF);
             check("a completed journey node can be planned with another team and keeps its result until that team starts",
-                _manager.SetPlan(Plan(1, squad.Skip(4))) == Retcode.RetSucc &&
-                _manager.CheckNodeStart(1, Plan(1, squad.Skip(4))).Item1 == Retcode.RetSucc && Run.Records.ContainsKey(1));
+                _manager.SetPlan(Plan(1, squad.Take(4))) == Retcode.RetSucc &&
+                _manager.CheckNodeStart(1, Plan(1, squad.Take(4))).Item1 == Retcode.RetSucc && Run.Records.ContainsKey(1));
             check("an invalid rollback list leaves the entire route intact",
                 await _manager.Rollback([1, 999]) == Retcode.RetReqParaInvalid && Run.Records.ContainsKey(1));
             var rollback = await Reply(CmdIds.BGHGCAKEKDP, CmdIds.PABCPKKIFNH, PABCPKKIFNH.Parser,
@@ -395,6 +407,10 @@ internal static class ChallengeHorizRegression
             if (hardest.KHFHNDEBGDH == null ||
                 !await PlayPath([1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13], roster)) return;
             var summary = await Request(CmdIds.FBGLDEDLPIM);
+            var ended = summary.FindIndex(f => f.Id == CmdIds.FACOPPPLNFC &&
+                FACOPPPLNFC.Parser.ParseFrom(f.Body).ELIDOKIECMG is { NECCJMBJNEN: 104 });
+            check("the end of the run reaches the client before the reply that opens the final settlement",
+                ended >= 0 && ended < summary.FindIndex(f => f.Id == CmdIds.FIBLLHIIDCG));
             check("one full branch plus all three final trials gives twelve stars, badges and unlock progress",
                 season is { BestRegularStars: 12, BestColorStars: 12, HasLimitedBadge: true, HasPermanentBadge: true } &&
                 quests.GetQuestStatus(2200510) == QuestStatus.QuestFinish &&

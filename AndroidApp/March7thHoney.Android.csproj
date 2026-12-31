@@ -35,6 +35,7 @@
     <AndroidAsset Include="..\Config\Custom\**\*" Link="Config/Custom/%(RecursiveDir)%(Filename)%(Extension)" />
     <AndroidAsset Include="..\Config\Json\**\*" Link="Config/Json/%(RecursiveDir)%(Filename)%(Extension)" />
     <AndroidAsset Include="..\Config\Languages\**\*" Link="Config/Languages/%(RecursiveDir)%(Filename)%(Extension)" />
+    <AndroidAsset Include="..\Config\Mods\**\*" Link="Config/Mods/%(RecursiveDir)%(Filename)%(Extension)" />
     <AndroidAsset Include="..\Config\Security\**\*" Link="Config/Security/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 

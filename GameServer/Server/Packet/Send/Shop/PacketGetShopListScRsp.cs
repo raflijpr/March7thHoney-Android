@@ -16,7 +16,8 @@ public class PacketGetShopListScRsp : BasePacket
 
         foreach (var item in GameData.ShopConfigData.Values)
             if (item.ShopType == shopType && item.Goods.Count > 0)
-                proto.ShopList.Add(new Proto.Shop
+            {
+                var shop = new Proto.Shop
                 {
                     ShopId = (uint)item.ShopID,
                     CityLevel = 1,
@@ -25,12 +26,23 @@ public class PacketGetShopListScRsp : BasePacket
                     {
                         item.Goods.Where(x => x.ItemID != 0).Select(goods =>
                         {
-                            var entry = goods.ToProto();
+                            var entry = goods.ToProto(player?.ShopManager?.GetGoodsBuyTimes(goods) ?? 0);
                             if (player?.ShopManager?.OwnsSaucerSkin(goods.ItemID) == true) entry.BuyTimes = 1;
                             return entry;
                         })
                     }
-                });
+                };
+                if (player?.ShopManager is { } shops &&
+                    GameData.CityShopConfigData.TryGetValue(item.ShopID, out var city))
+                {
+                    var (level, exp) = shops.GetCityLevel(city);
+                    shop.CityLevel = (uint)level;
+                    shop.CityExp = (uint)exp;
+                    shop.CityTakenLevelReward = shops.GetCityTaken(item.ShopID);
+                }
+
+                proto.ShopList.Add(shop);
+            }
 
         SetData(proto);
     }

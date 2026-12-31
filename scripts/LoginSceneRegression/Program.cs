@@ -462,6 +462,7 @@ Check("RogueMagic area data builds a playable run",
 ServerUtils.InitializeHandlers();
 await RogueTournRegression.Run(Check, Path.Combine(repository, "Config"));
 await ChallengeRegression.Run(Check);
+await AhaGlobalPassiveRegression.Run(Check);
 await NewPlayerBatchRegression.Run(Path.Combine(scratch, "regression.db"), Check);
 
 // Global chat: a second synthetic contact whose messages are relayed to every online player.
@@ -1033,6 +1034,28 @@ foreach (var (entryId, floorId, groupId, savedName, propId) in new[]
     await entryScene.EntityLoader.SyncEntity();
     Check($"removing the saved override restores challenge entrance {floorId}/{groupId}",
         HasSceneProp(entryScene.ToProto(), groupId, instanceId, propId));
+}
+
+// The map of a floor the player is NOT on must list the same challenge entrance group, otherwise the event page's
+// "Go" button opens the map without selecting the entrance.
+foreach (var (floorId, groupId, savedName) in new[]
+{
+    (10202001, 170, "ChallengeStoryEntrance"),
+    (10304001, 145, "ChallengeEntrance")
+})
+{
+    if (player.SceneInstance!.FloorId == floorId) await player.TryEnterScene(1000001, 0, false);
+    SceneMapInfo RemoteMap() => GetSceneMapInfoScRsp.Parser.ParseFrom(new PacketGetSceneMapInfoScRsp(
+        new GetSceneMapInfoCsReq { SceneIdentifiers = { new SceneIdentifier { FloorId = (uint)floorId } } }, player).Data)
+        .SceneMapInfo.Single();
+    var remoteMap = RemoteMap();
+    Check($"map of another floor lists challenge entrance {floorId}/{groupId} and its switch",
+        player.SceneInstance!.FloorId != floorId && remoteMap.MazeGroupList.Any(group => group.GroupId == groupId)
+        && remoteMap.FloorSavedValueMap.GetValueOrDefault(savedName) == 1);
+    player.SceneData.FloorSavedData[floorId] = new() { [savedName] = 0 };
+    Check($"map of another floor respects a saved zero for {floorId}/{groupId}",
+        RemoteMap().MazeGroupList.All(group => group.GroupId != groupId));
+    player.SceneData.FloorSavedData.Remove(floorId);
 }
 
 var starskiff = new SceneInstance(player, GameData.MazePlaneData[10201], 10201001, 1020101);
@@ -1610,6 +1633,7 @@ using (var clientPeer = new KcpConversation(endpoint, inbound, options))
     await SharedConfigRegression.Run(Check);
     await VersionRewardRegression.Run(repository, scratch, serverPeer, Check, SentFrames);
     await MultipleDropRegression.Run(repository, scratch, serverPeer, Check, SentFrames);
+    await FarmElementRegression.Run(serverPeer, Check, SentFrames);
     await ActivityEntryRegression.Run(repository, scratch, serverPeer, Check, SentFrames);
     await ActivityEntranceRegression.Run(Check);
     await SceneDepartureRegression.Run(Check);
@@ -1641,6 +1665,7 @@ using (var clientPeer = new KcpConversation(endpoint, inbound, options))
     await ActivityBangbooRegression.Run(repository, scratch, serverPeer, Check, SentFrames);
     await RealityShowRegression.Run(repository, scratch, serverPeer, Check, SentFrames);
     await ForgottenHallRegression.Run(serverPeer, Check, SentFrames);
+    await LuaModRegression.Run(repository, serverPeer, Check, SentFrames);
     // 4.7 activity data queries sent at login (obfuscated names, so the generic empty reply skips them): both
     // must be answered or the client keeps its loading spinner up.
     var activityQueryReplies = (await SentFrames(() => new March7thHoney.GameServer.Server.Packet.Recv.RealityShow
@@ -3233,7 +3258,7 @@ using (var clientPeer = new KcpConversation(endpoint, inbound, options))
     }
     // Any level-1 blessing rows: the draft mechanics, not the pool contents, are under test here.
     var draftPool = GameData.RogueBuffData.Values.Where(buff => buff.MazeBuffLevel == 1).Take(5).ToList();
-    rogueInst.BuffSelect = RogueBuffSelectMenu.Create(rogueInst, draftPool);
+    rogueInst.BuffSelect = RogueBuffSelectMenu.Create(rogueInst, draftPool, 0);
     var pickedBuff = rogueInst.BuffSelect.SelectBuffs[0].MazeBuffID;
     Check("Rogue exit stays shut while a blessing draft is pending",
         !await roguePlayer.RogueManager.OpenRoomExit() &&
@@ -3288,6 +3313,8 @@ using (var clientPeer = new KcpConversation(endpoint, inbound, options))
         rogueInst.Buffs.TryGetValue(draftedPick.MazeBuffID, out var ownedPick) &&
         ownedPick.Level == draftedPick.MazeBuffLevel);
     rogueInst.BuffSelect = null;
+
+    await RogueTalentRegression.Run(Check, roguePlayer, rogueConnection, SentFrames);
 
     // A won run is dropped on relog while login restores its room scene: LeaveRogue has no run to settle.
     typeof(RogueManager).GetProperty(nameof(RogueManager.RogueInstance))!.SetValue(roguePlayer.RogueManager, null);

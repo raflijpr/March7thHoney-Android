@@ -115,12 +115,17 @@ public partial class ChallengeHorizManager
     }
 
     /// <summary>
-    ///     FinishRun (10832): the run's stars go to the season's history and the run ends. The client has the reply
-    ///     already; it learns the new history and the end of the run from the notifies.
+    ///     FinishRun (10832): the run's stars go to the season's history and the run ends. The end of the run closes the
+    ///     client's map window, and the reply opens the final settlement window. The notifies therefore go first: closing
+    ///     the map while the settlement window still loads leaves the client stuck. A scene change follows the reply.
     /// </summary>
     public async ValueTask FinishRun()
     {
-        if (CurrentSeason is not { Run: { } run } season) return;
+        if (CurrentSeason is not { Run: { } run } season)
+        {
+            await Player.SendPacket(new PacketChallengeHorizFinishRunScRsp(Retcode.RetChallengeNotDoing));
+            return;
+        }
 
         var (regular, color) = CountStars(run.MapId, run.Records.Values);
         if (!season.Maps.TryGetValue(run.MapId, out var map))
@@ -145,6 +150,7 @@ public partial class ChallengeHorizManager
         {
             ELIDOKIECMG = new FINPJAMIPCD { IMNGBHHAKAN = (uint)season.GroupId, NECCJMBJNEN = (uint)run.MapId }
         }));
+        await Player.SendPacket(new PacketChallengeHorizFinishRunScRsp(Retcode.RetSucc));
         await LeaveNode();
 
         if (season.HasLimitedBadge != hadLimitedBadge || season.HasPermanentBadge != hadPermanentBadge)
@@ -309,7 +315,7 @@ public partial class ChallengeHorizManager
     {
         if (Player.BattleInstance != null || Player.ChallengeManager?.ChallengeInstance is not (null or ChallengeHorizInstance))
             return (Retcode.RetInBattleNow, [], []);
-        if (plan == null || plan.CDMFHNGEFCN != 0 && plan.CDMFHNGEFCN != nodeId)
+        if (plan != null && plan.CDMFHNGEFCN != 0 && plan.CDMFHNGEFCN != nodeId)
             return (Retcode.RetReqParaInvalid, [], []);
         var node = Config.GetNodes(run.MapId).Find(row => row.NodeId == nodeId);
         var challenge = Config.GetChallenge(run.MapId, nodeId);
@@ -317,7 +323,8 @@ public partial class ChallengeHorizManager
         if (node.PreNodeIdList.Count > 0 && !node.PreNodeIdList.Any(run.Records.ContainsKey))
             return (Retcode.RetChallengeNotUnlock, [], []);
 
-        var team = ToTeam(run, plan);
+        // The client sends no plan when the team equals the one saved for the node (planToCarry in its _StartAsync).
+        var team = plan == null ? [.. run.Plans.GetValueOrDefault(nodeId) ?? []] : ToTeam(run, plan);
         if (team == null) return (Retcode.RetReqParaInvalid, [], []);
         if (team.Count == 0) return (Retcode.RetChallengeLineupEmpty, [], []);
         if (team.Any(member => run.Records.Values.Count(record =>

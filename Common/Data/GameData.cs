@@ -96,6 +96,9 @@ public static partial class GameData
     /// <summary>Our Wondrous Journey (ChallengeHoriz) tables from Config/Custom/ChallengeHoriz.json, kept out of Resource.bin.</summary>
     public static ChallengeHorizConfig ChallengeHorizConfig { get; set; } = new();
 
+    /// <summary>The relics /build equips, from Config/Custom/RelicBuild.json, kept out of Resource.bin.</summary>
+    public static RelicBuildConfig RelicBuildConfig { get; set; } = new();
+
     /// <summary>Version reward terms from Config/Custom/ActivityVersionReward.json, kept out of Resource.bin.</summary>
     public static ActivityVersionRewardConfig ActivityVersionRewardConfig { get; set; } = new();
 
@@ -113,6 +116,10 @@ public static partial class GameData
     #region Activity
 
     public static B51RacingResourceCatalog B51RacingData { get; private set; } = new();
+
+    public static Dictionary<int, ActivityQuestRewardConfigExcel> ActivityQuestRewardConfigData { get; set; } = [];
+    public static Dictionary<int, ActivityQuestRewardTabExcel> ActivityQuestRewardTabData { get; set; } = [];
+    public static Dictionary<int, ActivityQuestRewardDataExcel> ActivityQuestRewardDataData { get; set; } = [];
 
     public static ActivityConfig ActivityConfig { get; set; } = new();
 
@@ -208,6 +215,9 @@ public static partial class GameData
 
     public static Dictionary<int, CocoonConfigExcel> CocoonConfigData { get; private set; } = [];
     public static Dictionary<int, FarmElementConfigExcel> FarmElementConfigData { get; private set; } = [];
+
+    // The same rows by ID * 10 + WorldLevel; read through FarmElementConfigExcel.Find.
+    public static Dictionary<int, FarmElementConfigExcel> FarmElementByIdData { get; private set; } = [];
     public static Dictionary<int, StageConfigExcel> StageConfigData { get; private set; } = [];
     public static Dictionary<int, RaidConfigExcel> RaidConfigData { get; private set; } = [];
     public static Dictionary<int, MazeBuffExcel> MazeBuffData { get; private set; } = [];
@@ -462,6 +472,8 @@ public static partial class GameData
     public static Dictionary<int, BattlePassConfigExcel> BattlePassConfigData { get; } = [];
     public static Dictionary<int, BattlePassLevelExcel> BattlePassLevelData { get; } = [];
     public static Dictionary<int, BattlePassWeekConfigExcel> BattlePassWeekConfigData { get; } = [];
+    public static Dictionary<int, CityShopConfigExcel> CityShopConfigData { get; } = [];
+    public static Dictionary<int, CityShopRewardListExcel> CityShopRewardListData { get; } = [];
     public static AvatarEnergyConfig AvatarEnergy { get; set; } = new();
     public static HashSet<int> BattlePassRewardItemIds { get; } = [];
     public static Dictionary<int, EquipmentExpTypeExcel> EquipmentExpTypeData { get; } = [];

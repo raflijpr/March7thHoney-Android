@@ -32,6 +32,9 @@ dotnet run --project scripts/DailyActiveRegression/DailyActiveRegression.csproj 
 - 服务器时区 03:59 仍属于前一天，04:00 开始新的一天。
 - 刷新时刻为 0 的情况与跨月边界。
 - `ServerOption.DailyResetHour` 越界时钳制到 0–23。
+- 时区偏移取当下实际生效的值，夏令时不会让重置时刻漂移。
+- 周重置为该时区周一的重置时刻：宇宙周积分周期、差分宇宙周挑战面板与蛋糕周期（过期后会更新）。
+- `ServerOption.DailyTraining`：`QuestCount`（8）、`PointMultiplier`（1）、`RewardMultiplier`（1）`ExcludedQuests`（空）和 `RequireMissions`（false：任务关闭时也会刷新每日任务）。
 
 ### 任务抽取
 
@@ -63,6 +66,11 @@ dotnet run --project scripts/DailyActiveRegression/DailyActiveRegression.csproj 
 
 - 战斗失败和凝滞虚影战斗（只有 `CocoonWave`、没有 `CocoonId`）不计数。
 - 金色花萼完成 `CocoonFinish` 与 `FarmTypeCocoonFinish [6,7,8]`；赤色花萼完成 `[5]`；侵蚀隧洞完成 `AnyCocoonFinish [3]`。
+
+### 刷取关卡的开拓经验
+
+- 通过实际的战斗结算赢下花萼、侵蚀隧洞、凝滞虚影或历战余响时，每次只按表发放一次开拓经验，世界等级行未列物品时同样发放。
+- 这样的世界等级按最近的、列有掉落的较低等级发材料，没有更低的就按最近的较高等级：世界等级 6 的花萼和凝滞虚影有材料，打几次发几份；世界等级 3 仍按自己的行发放。
 
 ### 每日委托
 

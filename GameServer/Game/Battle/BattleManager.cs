@@ -8,6 +8,7 @@ using March7thHoney.Enums.Item;
 using March7thHoney.Enums.Mission;
 using March7thHoney.GameServer.Game.Friend;
 using March7thHoney.GameServer.Game.GridFight;
+using March7thHoney.GameServer.Game.LuaMod;
 using March7thHoney.GameServer.Game.Player;
 using March7thHoney.GameServer.Game.Scene;
 using March7thHoney.GameServer.Game.Scene.Entity;
@@ -31,6 +32,9 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
         Player.ChessRogueManager?.OnBattleStart(battleInstance);
         Player.QuestManager!.OnBattleStart(battleInstance);
     }
+
+    /// <summary>A fight a Lua mod asked for; the stage request for its event consumes it.</summary>
+    public LuaFight? PendingLuaFight { get; set; }
 
     public StageConfigExcel? NextBattleStageConfig { get; set; }
     public List<int> NextBattleMonsterIds { get; set; } = [];
@@ -137,6 +141,8 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
                 {
                     mazeBuff = new MazeBuff((int)avatarExcel.DamageType, 1, index);
                     mazeBuff.DynamicValues.Add("SkillIndex", isSkill ? 2 : 1);
+                    battleInstance.OpenedOnWeakness =
+                        HitsWeakness(avatarExcel.DamageType.ToString(), battleInstance.Stages);
                 }
             }
             else
@@ -161,6 +167,7 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
 
             // A mode's own level override (challenge/rogue) always wins over the /spawn lvN request.
             if (gmSpawnLevel > 0 && battleInstance.CustomLevel == 0) battleInstance.CustomLevel = gmSpawnLevel;
+            await LuaModEngine.OnBattleStartAsync(Player, battleInstance);
 
             Player.BattleInstance = battleInstance;
 
@@ -197,6 +204,16 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
         if (Player.BattleInstance != null)
         {
             await Player.SendPacket(new PacketSceneEnterStageScRsp(Player.BattleInstance));
+            return;
+        }
+
+        // Taken before anything can refuse the stage: a request left behind would turn a later battle of the same
+        // event into the mod's fight.
+        var luaFight = PendingLuaFight is { IsExpired: false } pending && pending.EventId == eventId ? pending : null;
+        PendingLuaFight = null;
+        if (luaFight != null && !LuaModEngine.CanFightHere(Player))
+        {
+            await Player.SendPacket(new PacketSceneEnterStageScRsp());
             return;
         }
 
@@ -244,6 +261,8 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
 
         // call battle start
         NotifyBattleStart(battleInstance);
+        if (luaFight != null) LuaModEngine.ApplyFight(Player, battleInstance, luaFight);
+        await LuaModEngine.OnBattleStartAsync(Player, battleInstance);
 
         Player.BattleInstance = battleInstance;
 
@@ -288,6 +307,13 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
         return null;
     }
 
+    /// <summary>
+    ///     Number of attempts a cocoon or Stagnant Shadow request asks for. The 4.8+ client sends it in HECCOBFBJFI and
+    ///     leaves wave at 0; older ones send it as wave.
+    /// </summary>
+    public static int RequestedRuns(uint wave, uint challengeCount) =>
+        (int)Math.Clamp(wave > 0 ? wave : challengeCount, 1, int.MaxValue);
+
     public async ValueTask<BattleInstance?> StartCocoonStage(int cocoonId, int wave, int worldLevel)
     {
         if (Player.BattleInstance != null) return null;
@@ -300,8 +326,9 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
 
         wave = Math.Max(wave, 1);
 
+        var maxWave = config.MaxChallengeCnt > 0 ? config.MaxChallengeCnt : config.MaxWave;
         if (config.StaminaCost <= 0 || wave > Player.Data.Stamina / config.StaminaCost ||
-            config.StageIDList.Count == 0 || (config.MaxWave > 0 && wave > config.MaxWave)) return null;
+            config.StageIDList.Count == 0 || (maxWave > 0 && wave > maxWave)) return null;
         var cost = config.StaminaCost * wave;
 
         List<StageConfigExcel> stageConfigExcels = [];
@@ -342,24 +369,29 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
 
         Player.BattleInstance = battleInstance;
         Player.QuestManager!.OnBattleStart(battleInstance);
-
-        await ValueTask.CompletedTask;
+        await LuaModEngine.OnBattleStartAsync(Player, battleInstance);
         return battleInstance;
     }
 
-    public async ValueTask<BattleInstance?> StartFarmElementStage(FarmElementConfigExcel config)
+    /// <param name="sourceEntityId">The shadow activated on the map, or 0 for a fight started from the guide.</param>
+    public async ValueTask<BattleInstance?> StartFarmElementStage(FarmElementConfigExcel config, int challengeCount = 1,
+        int sourceEntityId = 0)
     {
         if (Player.BattleInstance != null) return null;
-        if (Player.Data.Stamina < config.StaminaCost) return null;
+
+        var runs = Math.Max(challengeCount, 1);
+        if (config.StaminaCost <= 0 || runs > Player.Data.Stamina / config.StaminaCost ||
+            config.MaxChallengeCnt > 0 && runs > config.MaxChallengeCnt) return null;
 
         GameData.StageConfigData.TryGetValue(config.StageID, out var stageConfig);
         if (stageConfig == null) return null;
 
         BattleInstance battleInstance = new(Player, Player.LineupManager!.GetCurLineup()!, [stageConfig])
         {
-            StaminaCost = config.StaminaCost,
+            StaminaCost = config.StaminaCost * runs,
             WorldLevel = config.WorldLevel,
-            CocoonWave = 1,
+            CocoonWave = runs,
+            FarmSourceEntityId = sourceEntityId,
             MappingInfoId = config.MappingInfoID
         };
 
@@ -371,8 +403,7 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
 
         Player.BattleInstance = battleInstance;
         Player.QuestManager!.OnBattleStart(battleInstance);
-
-        await ValueTask.CompletedTask;
+        await LuaModEngine.OnBattleStartAsync(Player, battleInstance);
         return battleInstance;
     }
 
@@ -404,6 +435,14 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
 
         return (Retcode.RetSucc, battleInstance);
     }
+
+    /// <summary>Whether any enemy of the battle's opening waves is weak to the element.</summary>
+    public static bool HitsWeakness(string element, IEnumerable<StageConfigExcel> stages) =>
+        stages.Where(stage => stage.MonsterList.Count > 0)
+            .Select(stage => stage.MonsterList[0])
+            .SelectMany(wave => new[] { wave.Monster0, wave.Monster1, wave.Monster2, wave.Monster3, wave.Monster4 })
+            .Any(id => GameData.MonsterConfigData.TryGetValue(id, out var monster) &&
+                       monster.StanceWeakList?.Contains(element) == true);
 
     public async ValueTask EndBattle(PVEBattleResultCsReq req)
     {
@@ -444,6 +483,7 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
             }
         }
         battle.BattleEndStatus = req.EndStatus;
+        await LuaModEngine.OnBattleEndAsync(Player, battle, req);
         var updateStatus = true;
         var teleportToAnchor = false;
         var isActiveFarmBattle = false;
@@ -456,8 +496,12 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
         {
             case BattleEndStatus.BattleEndWin:
                 RecordArchiveMonsters(battle);
-                if (battle.EntityMonsters.Count == 0)
-                    battle.EntityMonsters = ResolveSceneMonstersByStageId(battle.StageId);
+                // A shadow fought from the guide is not the one standing on the map: that one must neither disappear
+                // nor pay its own drop. Fighting on from the map only concerns the shadow the player activated.
+                if (battle.EntityMonsters.Count == 0 && battle.FarmSourceEntityId != 0)
+                    battle.EntityMonsters = ResolveSceneMonstersByStageId(battle.StageId)
+                        .Where(monster => battle.FarmSourceEntityId is not { } source || monster.EntityId == source)
+                        .ToList();
 
                 // Drops
                 var farmEntityId = (int)Player.ActiveFarmElementEntityId;
@@ -477,12 +521,6 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
                 }
                 // Spend stamina
                 if (battle.StaminaCost > 0) await Player.SpendStamina(battle.StaminaCost);
-                // A won calyx pays 50 Trailblaze EXP after the stamina and before the drops (official wire). Only
-                // the calyx value is measured; Cavern / Echo of War / Stagnant Shadow pay nothing here.
-                if (battle.CocoonId > 0 &&
-                    GameData.CocoonConfigData.TryGetValue(battle.CocoonId * 100 + battle.WorldLevel,
-                        out var calyx) && calyx.CocoonType == CocoonTypeEnum.TYPE_NORMAL)
-                    await Player.InventoryManager!.AddItem((int)VirtualItemEnum.PlayerExp, CalyxClearExp);
                 break;
             case BattleEndStatus.BattleEndLose:
                 // Set avatar hp to 20% if the player's party is downed
@@ -563,6 +601,9 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
             req.Stt.BattleAvatarList.Any(avatar =>
                 avatar.AvatarType is AvatarType.AvatarAssistType or AvatarType.AvatarReturnAssistType))
             await Player.MissionManager!.TriggerCountEvent(MissionFinishTypeEnum.WinBattleWithAssistAvatarCnt);
+        if (!battle.IsGmSpawnedEncounter && battle.OpenedOnWeakness &&
+            req.EndStatus == BattleEndStatus.BattleEndWin)
+            await Player.MissionManager!.TriggerCountEvent(MissionFinishTypeEnum.ExcellentEnterBattleAndWin);
         await battle.TriggerOnBattleEnd();
 
         // Only a won trial battle clears the trial. The clear notifies and the return scene go out before the
@@ -628,8 +669,6 @@ public class BattleManager(PlayerInstance player) : BasePlayerManager(player)
     ///     A leader who fell in the fight hands the lead to the first living member, as the official server
     ///     does before the lineup sync. Otherwise the overworld keeps a downed leader.
     /// </summary>
-    private const int CalyxClearExp = 50;
-
     private async ValueTask RepointDeadLeader(Database.Lineup.LineupInfo lineup)
     {
         var avatars = lineup.BaseAvatars ?? [];

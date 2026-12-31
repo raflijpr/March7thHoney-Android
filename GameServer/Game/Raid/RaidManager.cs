@@ -141,7 +141,8 @@ public partial class RaidManager(PlayerInstance player) : BasePlayerManager<Raid
                 return null;
 
             var entranceId = ResolveRaidEntrance(subMission.SubMissionInfo.LevelFloorID);
-            if (entranceId == 0) return null;
+            if (entranceId == 0 || GameData.GetFloorInfo(GameData.MapEntranceData[entranceId].FloorID) == null)
+                return null;
 
             // Only mark the run open once there is somewhere to enter; a failed lookup used to leave
             // CurRaidId set and lock the player out of raids for the session.
@@ -168,7 +169,7 @@ public partial class RaidManager(PlayerInstance player) : BasePlayerManager<Raid
                 // set cur lineup
                 var lineup = Player.LineupManager!.GetCurLineup()!;
                 Player.LineupManager!.SetExtraLineup(ExtraLineupType.LineupHeliobus,
-                    lineup.BaseAvatars!.Select(x => x.SpecialAvatarId > 0 ? x.SpecialAvatarId / 10 : x.BaseAvatarId)
+                    lineup.BaseAvatars!.Select(x => x.SpecialAvatarId > 0 ? x.SpecialAvatarId : x.BaseAvatarId)
                         .ToList());
                 await Player.SendPacket(new PacketSyncLineupNotify(Player.LineupManager!.GetCurLineup()!));
             }
