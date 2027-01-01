@@ -41,15 +41,39 @@ public sealed class FloatingBrowserService : Service
     private const int MaxExportBytes = 25 * 1024 * 1024;
 
     private static readonly Color BgColor = Color.ParseColor("#0F1219");
-    private static readonly Color SurfaceColor = Color.ParseColor("#181C27");
-    private static readonly Color SurfaceAltColor = Color.ParseColor("#202636");
-    private static readonly Color BorderColor = Color.ParseColor("#2B3348");
-    private static readonly Color AccentCyan = Color.ParseColor("#54C3F7");
-    private static readonly Color AccentPink = Color.ParseColor("#EB6F92");
-    private static readonly Color GreenColor = Color.ParseColor("#4FD18B");
-    private static readonly Color AmberColor = Color.ParseColor("#F6C177");
-    private static readonly Color TextPrimary = Color.ParseColor("#EEF2F8");
-    private static readonly Color TextSecondary = Color.ParseColor("#97A3B8");
+    private static readonly Color GlassGradStart = Color.ParseColor("#EB426EEA");
+    private static readonly Color GlassGradMid = Color.ParseColor("#EC223FA6");
+    private static readonly Color GlassGradEnd = Color.ParseColor("#F0152A83");
+    private static readonly Color GlassBorder = Color.ParseColor("#66FFFFFF");
+    private static readonly Color GlassBorderSoft = Color.ParseColor("#33FFFFFF");
+    private static readonly Color GlassDivider = Color.ParseColor("#26FFFFFF");
+    private static readonly Color GlassSurface = Color.ParseColor("#29FFFFFF");
+    private static readonly Color GlassSurfaceSubtle = Color.ParseColor("#21FFFFFF");
+    private static readonly Color GlassFooterBg = Color.ParseColor("#10FFFFFF");
+    private static readonly Color GlassInputBg = Color.ParseColor("#40000000");
+    private static readonly Color GlassCardBg = Color.ParseColor("#F21A3188");
+    private static readonly Color GlassOptionBg = Color.ParseColor("#26FFFFFF");
+    private static readonly Color ImportGradStart = Color.ParseColor("#4ED4C4");
+    private static readonly Color ImportGradEnd = Color.ParseColor("#178EAA");
+    private static readonly Color TabActiveStart = Color.ParseColor("#8BE7FF");
+    private static readonly Color TabActiveEnd = Color.ParseColor("#49AAFF");
+    private static readonly Color TabActiveText = Color.ParseColor("#09265D");
+    private static readonly Color ConnectGradStart = Color.ParseColor("#65D5FF");
+    private static readonly Color ConnectGradEnd = Color.ParseColor("#2989FF");
+    private static readonly Color ConnectText = Color.ParseColor("#082E69");
+    private static readonly Color GoBtnBlue = Color.ParseColor("#3CAFFF");
+    private static readonly Color DotRed = Color.ParseColor("#FF5E65");
+    private static readonly Color DotYellow = Color.ParseColor("#FFD04B");
+    private static readonly Color DotGreen = Color.ParseColor("#4BD879");
+    private static readonly Color AccentCyan = Color.ParseColor("#8BE7FF");
+    private static readonly Color AccentPink = Color.ParseColor("#FF7A8B");
+    private static readonly Color GreenColor = Color.ParseColor("#70ED91");
+    private static readonly Color SupportedBg = Color.ParseColor("#4032DCA0");
+    private static readonly Color SupportedBorder = Color.ParseColor("#4D64FFC8");
+    private static readonly Color SupportedText = Color.ParseColor("#AAFFD4");
+    private static readonly Color AmberColor = Color.ParseColor("#FFD04B");
+    private static readonly Color TextPrimary = Color.ParseColor("#FFFFFF");
+    private static readonly Color TextSecondary = Color.ParseColor("#B8FFFFFF");
 
     private static readonly float[] OpacitySteps = [1.0f, 0.85f, 0.72f, 0.58f];
     private static readonly HttpClient LocalImportClient = new() { Timeout = TimeSpan.FromSeconds(25) };
@@ -80,6 +104,7 @@ public sealed class FloatingBrowserService : Service
     private Button _backButton = null!;
     private Button _forwardButton = null!;
     private Button _starButton = null!;
+    private TextView _lockIconText = null!;
     private EditText _urlInput = null!;
     private LinearLayout _bookmarksRow = null!;
     private View _progressBar = null!;
@@ -89,6 +114,7 @@ public sealed class FloatingBrowserService : Service
     private FrameLayout _importSheetOverlay = null!;
     private TextView _importSheetHostText = null!;
     private TextView _overlayToastText = null!;
+    private View _statusDot = null!;
     private TextView _importStatusText = null!;
     private TextView _sizeLabelText = null!;
 
@@ -276,7 +302,7 @@ public sealed class FloatingBrowserService : Service
             LayoutParameters = new FrameLayout.LayoutParams(Dp(54), Dp(54)),
             Visibility = ViewStates.Gone
         };
-        _bubbleView.Background = MakeRoundedDrawable(SurfaceColor, AccentCyan, 99, 2);
+        _bubbleView.Background = MakeRoundedDrawable(GlassGradEnd, AccentCyan, 99, 2);
 
         var bubbleIconLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
         bubbleIconLp.SetMargins(Dp(2), Dp(2), Dp(2), Dp(2));
@@ -291,18 +317,22 @@ public sealed class FloatingBrowserService : Service
         _bubbleImportDot = new View(this)
         {
             LayoutParameters = new FrameLayout.LayoutParams(Dp(12), Dp(12), GravityFlags.Top | GravityFlags.End),
-            Background = MakeRoundedDrawable(GreenColor, BgColor, 99, 2),
+            Background = MakeRoundedDrawable(GreenColor, GlassGradEnd, 99, 2),
             Visibility = ViewStates.Gone
         };
         _bubbleView.AddView(_bubbleImportDot);
         _bubbleView.SetOnTouchListener(new BubbleDragListener(this));
         _rootContainer.AddView(_bubbleView);
 
-        // Expanded browser window
+        // Expanded frosted glass browser window
         _windowFrame = new FrameLayout(this)
         {
             LayoutParameters = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent),
-            Background = MakeRoundedDrawable(BgColor, AccentCyan, 16, 1)
+            Background = MakeGradientDrawable(
+                [GlassGradStart.ToArgb(), GlassGradMid.ToArgb(), GlassGradEnd.ToArgb()],
+                GlassBorder,
+                22,
+                1)
         };
         _windowFrame.ClipToOutline = true;
         _windowFrame.Alpha = _currentOpacity;
@@ -313,28 +343,30 @@ public sealed class FloatingBrowserService : Service
             LayoutParameters = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent)
         };
 
-        // Header / drag bar
+        // Topbar / drag bar with traffic-light dots
         var headerBar = new LinearLayout(this)
         {
             Orientation = Orientation.Horizontal,
             LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         };
-        headerBar.SetBackgroundColor(SurfaceColor);
-        headerBar.SetPadding(Dp(8), Dp(6), Dp(6), Dp(6));
+        headerBar.SetPadding(Dp(12), Dp(10), Dp(10), Dp(10));
         headerBar.SetGravity(GravityFlags.CenterVertical);
         headerBar.SetOnTouchListener(new WindowDragListener(this));
 
-        var grip = new TextView(this) { Text = "⋮⋮", TextSize = 13f };
-        grip.SetTextColor(TextSecondary);
-        grip.SetPadding(Dp(2), 0, Dp(6), 0);
-        headerBar.AddView(grip);
+        var dotsRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
+        dotsRow.SetGravity(GravityFlags.CenterVertical);
+        dotsRow.SetPadding(0, 0, Dp(10), 0);
+        dotsRow.AddView(MakeTrafficDot(DotRed, () => StopSelf()));
+        dotsRow.AddView(MakeTrafficDot(DotYellow, () => SetExpanded(false)));
+        dotsRow.AddView(MakeTrafficDot(DotGreen, () => CycleWindowSize(), addRightMargin: false));
+        headerBar.AddView(dotsRow);
 
         var titleCol = new LinearLayout(this)
         {
             Orientation = Orientation.Vertical,
             LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f)
         };
-        _titleText = new TextView(this) { Text = "SRTools", TextSize = 12f };
+        _titleText = new TextView(this) { Text = "SRTools — FreeSR Editor", TextSize = 12.5f };
         _titleText.SetSingleLine(true);
         _titleText.Ellipsize = TextUtils.TruncateAt.End;
         _titleText.SetTextColor(TextPrimary);
@@ -348,116 +380,129 @@ public sealed class FloatingBrowserService : Service
         titleCol.AddView(_hostText);
         headerBar.AddView(titleCol);
 
-        _importButton = MakeHeaderPill("↑ Import", GreenColor, Color.ParseColor("#142A22"));
+        _importButton = MakeImportPillButton("⇧ Import", active: true);
         _importButton.Click += (_, _) => OpenImportSheet();
-        var importLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, Dp(26));
-        importLp.RightMargin = Dp(4);
+        var importLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, Dp(28));
+        importLp.RightMargin = Dp(5);
         headerBar.AddView(_importButton, importLp);
 
-        var opacityBtn = MakeHeaderIconButton("◐", TextPrimary, SurfaceAltColor, BorderColor);
+        var opacityBtn = MakeGlassIconButton("●", TextPrimary, Dp(28), 9);
         opacityBtn.Click += (_, _) => CycleOpacity();
-        headerBar.AddView(opacityBtn, MakeIconLp());
+        headerBar.AddView(opacityBtn, MakeIconLp(28, 4));
 
-        var sizeBtn = MakeHeaderIconButton("⤢", TextPrimary, SurfaceAltColor, BorderColor);
+        var sizeBtn = MakeGlassIconButton("／", TextPrimary, Dp(28), 9);
         sizeBtn.Click += (_, _) => CycleWindowSize();
-        headerBar.AddView(sizeBtn, MakeIconLp());
+        headerBar.AddView(sizeBtn, MakeIconLp(28, 4));
 
-        var minBtn = MakeHeaderIconButton("—", TextPrimary, SurfaceAltColor, BorderColor);
+        var minBtn = MakeGlassIconButton("−", TextPrimary, Dp(28), 9);
         minBtn.Click += (_, _) => SetExpanded(false);
-        headerBar.AddView(minBtn, MakeIconLp());
+        headerBar.AddView(minBtn, MakeIconLp(28, 4));
 
-        var closeBtn = MakeHeaderIconButton("✕", AccentPink, Color.ParseColor("#4A1E2B"), AccentPink);
+        var closeBtn = MakeGlassIconButton("×", TextPrimary, Dp(28), 9);
         closeBtn.Click += (_, _) => StopSelf();
-        var closeLp = new LinearLayout.LayoutParams(Dp(26), Dp(26));
-        headerBar.AddView(closeBtn, closeLp);
+        headerBar.AddView(closeBtn, new LinearLayout.LayoutParams(Dp(28), Dp(28)));
 
         windowCol.AddView(headerBar);
+        windowCol.AddView(MakeDivider());
 
-        // URL & navigation bar
+        // Navigation & address bar
         var navBar = new LinearLayout(this)
         {
             Orientation = Orientation.Horizontal,
             LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         };
-        navBar.SetBackgroundColor(SurfaceAltColor);
-        navBar.SetPadding(Dp(6), Dp(5), Dp(6), Dp(5));
+        navBar.SetPadding(Dp(10), Dp(8), Dp(10), Dp(8));
         navBar.SetGravity(GravityFlags.CenterVertical);
 
-        _backButton = MakeHeaderIconButton("‹", TextPrimary, SurfaceColor, BorderColor);
+        _backButton = MakeGlassIconButton("‹", TextPrimary, Dp(28), 9);
         _backButton.Click += (_, _) => { if (_webView.CanGoBack()) _webView.GoBack(); };
-        navBar.AddView(_backButton, MakeIconLp());
+        navBar.AddView(_backButton, MakeIconLp(28, 5));
 
-        _forwardButton = MakeHeaderIconButton("›", TextSecondary, SurfaceColor, BorderColor);
+        _forwardButton = MakeGlassIconButton("›", TextSecondary, Dp(28), 9);
         _forwardButton.Click += (_, _) => { if (_webView.CanGoForward()) _webView.GoForward(); };
-        navBar.AddView(_forwardButton, MakeIconLp());
+        navBar.AddView(_forwardButton, MakeIconLp(28, 5));
 
-        var reloadBtn = MakeHeaderIconButton("↻", TextPrimary, SurfaceColor, BorderColor);
+        var reloadBtn = MakeGlassIconButton("↻", TextPrimary, Dp(28), 9);
         reloadBtn.Click += (_, _) => _webView.Reload();
-        navBar.AddView(reloadBtn, MakeIconLp());
+        navBar.AddView(reloadBtn, MakeIconLp(28, 6));
+
+        var addressBox = new LinearLayout(this)
+        {
+            Orientation = Orientation.Horizontal,
+            Background = MakeRoundedDrawable(GlassInputBg, GlassBorderSoft, 11, 1)
+        };
+        addressBox.SetGravity(GravityFlags.CenterVertical);
+        addressBox.SetPadding(Dp(8), 0, Dp(6), 0);
+
+        _lockIconText = new TextView(this) { Text = "🔒", TextSize = 10f };
+        _lockIconText.SetPadding(0, 0, Dp(4), 0);
+        addressBox.AddView(_lockIconText);
 
         _urlInput = new EditText(this)
         {
             Text = FloatingBrowserBookmarks.DefaultUrl,
             Hint = "https://srtools.punklorde.org or any URL",
-            TextSize = 11.5f,
+            TextSize = 11f,
             InputType = InputTypes.ClassText | InputTypes.TextVariationUri,
-            ImeOptions = ImeAction.Go
+            ImeOptions = ImeAction.Go,
+            Background = null
         };
         _urlInput.SetSingleLine(true);
-        _urlInput.SetTextColor(TextPrimary);
-        _urlInput.SetHintTextColor(TextSecondary);
-        _urlInput.SetTypeface(Typeface.Monospace, TypefaceStyle.Normal);
-        _urlInput.SetPadding(Dp(8), Dp(4), Dp(8), Dp(4));
-        _urlInput.Background = MakeRoundedDrawable(BgColor, BorderColor, 6, 1);
+        _urlInput.SetTextColor(Color.ParseColor("#EEEEEE"));
+        _urlInput.SetHintTextColor(Color.ParseColor("#99FFFFFF"));
+        _urlInput.SetPadding(0, Dp(4), 0, Dp(4));
         _urlInput.EditorAction += (_, e) =>
         {
             if (e.ActionId is ImeAction.Go or ImeAction.Done or ImeAction.Search)
                 NavigateFromAddressBar();
         };
-        var urlLp = new LinearLayout.LayoutParams(0, Dp(28), 1f);
-        urlLp.RightMargin = Dp(4);
-        navBar.AddView(_urlInput, urlLp);
+        addressBox.AddView(_urlInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MatchParent, 1f));
 
-        _starButton = MakeHeaderIconButton("☆", AmberColor, SurfaceColor, BorderColor);
+        var urlLp = new LinearLayout.LayoutParams(0, Dp(30), 1f);
+        urlLp.RightMargin = Dp(6);
+        navBar.AddView(addressBox, urlLp);
+
+        _starButton = MakeGlassIconButton("☆", AmberColor, Dp(28), 9);
         _starButton.Click += (_, _) => ToggleBookmarkForCurrentUrl();
-        navBar.AddView(_starButton, MakeIconLp());
+        navBar.AddView(_starButton, MakeIconLp(28, 5));
 
         var goBtn = new Button(this)
         {
             Text = "Go",
-            TextSize = 10.5f,
-            Background = MakeRoundedDrawable(AccentCyan, AccentCyan, 6, 1)
+            TextSize = 11f,
+            Background = MakeRoundedDrawable(GoBtnBlue, GlassBorderSoft, 10, 1)
         };
         goBtn.SetAllCaps(false);
         goBtn.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
-        goBtn.SetTextColor(Color.ParseColor("#081018"));
-        goBtn.SetPadding(Dp(8), 0, Dp(8), 0);
+        goBtn.SetTextColor(TextPrimary);
+        goBtn.SetPadding(Dp(10), 0, Dp(10), 0);
         goBtn.SetMinimumWidth(0);
         goBtn.SetMinimumHeight(0);
         goBtn.Click += (_, _) => NavigateFromAddressBar();
-        navBar.AddView(goBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, Dp(26)));
+        navBar.AddView(goBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, Dp(28)));
 
         windowCol.AddView(navBar);
+        windowCol.AddView(MakeDivider());
 
-        // Quick bookmarks strip
+        // Pill tabs / bookmarks strip
         var bmScroll = new HorizontalScrollView(this)
         {
             HorizontalScrollBarEnabled = false,
             LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         };
-        bmScroll.SetBackgroundColor(SurfaceColor);
-        bmScroll.SetPadding(Dp(6), Dp(4), Dp(6), Dp(4));
+        bmScroll.SetPadding(Dp(10), Dp(7), Dp(10), Dp(7));
 
         _bookmarksRow = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         bmScroll.AddView(_bookmarksRow);
         windowCol.AddView(bmScroll);
+        windowCol.AddView(MakeDivider());
 
         // Progress bar
         var progressTrack = new FrameLayout(this)
         {
             LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(2))
         };
-        progressTrack.SetBackgroundColor(SurfaceColor);
+        progressTrack.SetBackgroundColor(Color.ParseColor("#1FFFFFFF"));
         _progressBar = new View(this)
         {
             LayoutParameters = new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MatchParent),
@@ -475,49 +520,58 @@ public sealed class FloatingBrowserService : Service
         ConfigureWebView(_webView);
         windowCol.AddView(_webView);
 
-        // Bottom status strip + resize corner
+        // Footer status bar + resize handle
+        windowCol.AddView(MakeDivider());
         var bottomBar = new LinearLayout(this)
         {
             Orientation = Orientation.Horizontal,
             LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         };
-        bottomBar.SetBackgroundColor(SurfaceColor);
-        bottomBar.SetPadding(Dp(8), Dp(4), Dp(4), Dp(3));
+        bottomBar.SetBackgroundColor(GlassFooterBg);
+        bottomBar.SetPadding(Dp(12), Dp(6), Dp(6), Dp(6));
         bottomBar.SetGravity(GravityFlags.CenterVertical);
 
-        _importStatusText = new TextView(this) { Text = "● Ready", TextSize = 10f };
+        _statusDot = new View(this)
+        {
+            Background = MakeRoundedDrawable(GreenColor, Color.Transparent, 99, 0)
+        };
+        var statusDotLp = new LinearLayout.LayoutParams(Dp(8), Dp(8));
+        statusDotLp.RightMargin = Dp(6);
+        bottomBar.AddView(_statusDot, statusDotLp);
+
+        _importStatusText = new TextView(this) { Text = "File import ready", TextSize = 10.5f };
         _importStatusText.SetSingleLine(true);
         _importStatusText.Ellipsize = TextUtils.TruncateAt.End;
-        _importStatusText.SetTextColor(GreenColor);
+        _importStatusText.SetTextColor(TextSecondary);
         bottomBar.AddView(_importStatusText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
 
-        _sizeLabelText = new TextView(this) { Text = "", TextSize = 9.5f };
+        _sizeLabelText = new TextView(this) { Text = "", TextSize = 10f };
         _sizeLabelText.SetTextColor(TextSecondary);
         _sizeLabelText.SetTypeface(Typeface.Monospace, TypefaceStyle.Normal);
-        _sizeLabelText.SetPadding(Dp(4), 0, Dp(6), 0);
+        _sizeLabelText.SetPadding(Dp(6), 0, Dp(6), 0);
         bottomBar.AddView(_sizeLabelText);
 
         var resizeHandle = new TextView(this) { Text = "◢", TextSize = 14f, Gravity = GravityFlags.Center };
         resizeHandle.SetTextColor(AccentCyan);
-        resizeHandle.SetPadding(Dp(8), 0, Dp(6), 0);
+        resizeHandle.SetPadding(Dp(6), 0, Dp(6), 0);
         resizeHandle.SetOnTouchListener(new WindowResizeListener(this));
         bottomBar.AddView(resizeHandle);
 
         windowCol.AddView(bottomBar);
         _windowFrame.AddView(windowCol);
 
-        // Inline toast banner inside window
+        // Inline glass toast banner inside window
         _overlayToastText = new TextView(this)
         {
             TextSize = 11f,
             Gravity = GravityFlags.Center,
             Visibility = ViewStates.Gone,
-            Background = MakeRoundedDrawable(Color.ParseColor("#142A22"), GreenColor, 8, 1)
+            Background = MakeRoundedDrawable(Color.ParseColor("#E6114445"), GreenColor, 14, 1)
         };
-        _overlayToastText.SetTextColor(GreenColor);
-        _overlayToastText.SetPadding(Dp(10), Dp(6), Dp(10), Dp(6));
+        _overlayToastText.SetTextColor(SupportedText);
+        _overlayToastText.SetPadding(Dp(12), Dp(7), Dp(12), Dp(7));
         var toastLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Bottom);
-        toastLp.SetMargins(Dp(10), 0, Dp(10), Dp(30));
+        toastLp.SetMargins(Dp(12), 0, Dp(12), Dp(34));
         _windowFrame.AddView(_overlayToastText, toastLp);
 
         // In-overlay File Import Action Sheet (avoids AlertDialog WindowManager tokens from a Service)
@@ -537,47 +591,60 @@ public sealed class FloatingBrowserService : Service
             Visibility = ViewStates.Gone,
             Clickable = true
         };
-        backdrop.SetBackgroundColor(Color.ParseColor("#B3000000"));
+        backdrop.SetBackgroundColor(Color.ParseColor("#9908133A"));
         backdrop.Click += (_, _) => backdrop.Visibility = ViewStates.Gone;
 
         var card = new LinearLayout(this)
         {
             Orientation = Orientation.Vertical,
             LayoutParameters = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Bottom),
-            Background = MakeRoundedDrawable(SurfaceColor, AccentCyan, 14, 1),
+            Background = MakeRoundedDrawable(GlassCardBg, GlassBorder, 20, 1),
             Clickable = true
         };
         var cardLp = (FrameLayout.LayoutParams)card.LayoutParameters!;
-        cardLp.SetMargins(Dp(8), Dp(8), Dp(8), Dp(8));
-        card.SetPadding(Dp(12), Dp(12), Dp(12), Dp(12));
+        cardLp.SetMargins(Dp(10), Dp(10), Dp(10), Dp(10));
+        card.SetPadding(Dp(14), Dp(14), Dp(14), Dp(14));
 
         var header = new LinearLayout(this) { Orientation = Orientation.Horizontal };
         header.SetGravity(GravityFlags.CenterVertical);
-        _importSheetHostText = new TextView(this) { Text = "Import File", TextSize = 12.5f };
-        _importSheetHostText.SetTextColor(AccentCyan);
+        _importSheetHostText = new TextView(this) { Text = "SRTools Data Manager", TextSize = 13f };
+        _importSheetHostText.SetTextColor(TextPrimary);
         _importSheetHostText.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
         header.AddView(_importSheetHostText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
 
-        var dismissBtn = MakeHeaderIconButton("✕", TextSecondary, SurfaceAltColor, BorderColor);
+        var badge = new TextView(this)
+        {
+            Text = "Supported",
+            TextSize = 10f,
+            Background = MakeRoundedDrawable(SupportedBg, SupportedBorder, 99, 1)
+        };
+        badge.SetTextColor(SupportedText);
+        badge.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
+        badge.SetPadding(Dp(9), Dp(3), Dp(9), Dp(3));
+        var badgeLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
+        badgeLp.RightMargin = Dp(6);
+        header.AddView(badge, badgeLp);
+
+        var dismissBtn = MakeGlassIconButton("×", TextPrimary, Dp(26), 8);
         dismissBtn.Click += (_, _) => backdrop.Visibility = ViewStates.Gone;
-        header.AddView(dismissBtn, new LinearLayout.LayoutParams(Dp(24), Dp(24)));
+        header.AddView(dismissBtn, new LinearLayout.LayoutParams(Dp(26), Dp(26)));
         card.AddView(header);
 
         var hint = new TextView(this)
         {
-            Text = "Pick a file for the current website or import a FreeSR JSON directly into your local server.",
+            Text = "Pick a file for the active website or import a FreeSR JSON directly into your local server.",
             TextSize = 10.5f
         };
         hint.SetTextColor(TextSecondary);
-        hint.SetPadding(0, Dp(4), 0, Dp(8));
+        hint.SetPadding(0, Dp(6), 0, Dp(10));
         card.AddView(hint);
 
         card.AddView(MakeSheetOption(
-            "↑ Import File to Website",
-            "Select .json, .txt, images, or any file and attach it to the page's <input type=\"file\">.",
-            SurfaceAltColor,
-            BorderColor,
+            "⇩ Import File to Website",
+            "Select .json, .zip, .txt, images, or any file and attach it to the page's <input type=\"file\">.",
+            MakeRoundedDrawable(GlassOptionBg, GlassBorderSoft, 15, 1),
             TextPrimary,
+            TextSecondary,
             () =>
             {
                 backdrop.Visibility = ViewStates.Gone;
@@ -585,11 +652,11 @@ public sealed class FloatingBrowserService : Service
             }));
 
         card.AddView(MakeSheetOption(
-            "⇄ Direct Import FreeSR JSON → Local Server",
+            "🔗 Connect & Import FreeSR JSON → Local Server",
             $"POSTs selected JSON to http://127.0.0.1:{_localPort}/sr-tools (UID {ResolveLocalUid()}).",
-            Color.ParseColor("#122434"),
-            AccentCyan,
-            AccentCyan,
+            MakeGradientDrawable([ConnectGradStart.ToArgb(), ConnectGradEnd.ToArgb()], GlassBorderSoft, 15, 1),
+            ConnectText,
+            Color.ParseColor("#CC082E69"),
             () =>
             {
                 backdrop.Visibility = ViewStates.Gone;
@@ -598,10 +665,10 @@ public sealed class FloatingBrowserService : Service
 
         card.AddView(MakeSheetOption(
             "☆ Save / Remove Bookmark",
-            "Add or remove the current website from quick bookmark chips.",
-            SurfaceAltColor,
-            BorderColor,
+            "Pin or remove the current website from your pill tabs.",
+            MakeRoundedDrawable(GlassOptionBg, GlassBorderSoft, 15, 1),
             AmberColor,
+            TextSecondary,
             () =>
             {
                 backdrop.Visibility = ViewStates.Gone;
@@ -611,9 +678,9 @@ public sealed class FloatingBrowserService : Service
         card.AddView(MakeSheetOption(
             "↗ Open in External Browser",
             "Launch the current page in your default Android browser.",
-            SurfaceAltColor,
-            BorderColor,
+            MakeRoundedDrawable(GlassOptionBg, GlassBorderSoft, 15, 1),
             TextPrimary,
+            TextSecondary,
             () =>
             {
                 backdrop.Visibility = ViewStates.Gone;
@@ -627,27 +694,27 @@ public sealed class FloatingBrowserService : Service
     private LinearLayout MakeSheetOption(
         string title,
         string subtitle,
-        Color bg,
-        Color border,
+        Drawable background,
         Color titleColor,
+        Color subtitleColor,
         Action onClick)
     {
         var item = new LinearLayout(this)
         {
             Orientation = Orientation.Vertical,
-            Background = MakeRoundedDrawable(bg, border, 10, 1),
+            Background = background,
             Clickable = true
         };
-        item.SetPadding(Dp(10), Dp(8), Dp(10), Dp(8));
+        item.SetPadding(Dp(12), Dp(9), Dp(12), Dp(9));
         var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
-        lp.BottomMargin = Dp(6);
+        lp.BottomMargin = Dp(7);
         item.LayoutParameters = lp;
 
         var titleView = new TextView(this) { Text = title, TextSize = 11.5f };
         titleView.SetTextColor(titleColor);
         titleView.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
         var subView = new TextView(this) { Text = subtitle, TextSize = 10f };
-        subView.SetTextColor(TextSecondary);
+        subView.SetTextColor(subtitleColor);
         item.AddView(titleView);
         item.AddView(subView);
         item.Click += (_, _) => onClick();
@@ -781,8 +848,9 @@ public sealed class FloatingBrowserService : Service
         CurrentUrl = normalized;
         FloatingBrowserBookmarks.SetLastUrl(this, normalized);
         _urlInput.Text = normalized;
+        UpdateLockIcon(normalized);
         _hostText.Text = FloatingBrowserBookmarks.GetDisplayHost(normalized);
-        _importSheetHostText.Text = $"Import File — {FloatingBrowserBookmarks.GetDisplayHost(normalized)}";
+        _importSheetHostText.Text = $"Data Manager — {FloatingBrowserBookmarks.GetDisplayHost(normalized)}";
         _hostSupportsImport = FloatingBrowserBookmarks.IsFileImportSupportedHost(normalized);
         _pageHasFileInput = false;
         UpdateImportIndicators();
@@ -805,19 +873,17 @@ public sealed class FloatingBrowserService : Service
 
             var chip = new TextView(this)
             {
-                Text = bm.SupportsFileImport ? $"{bm.Label}" : bm.Label,
-                TextSize = 10f,
-                Background = MakeRoundedDrawable(
-                    isActive ? AccentCyan : SurfaceAltColor,
-                    isActive ? AccentCyan : BorderColor,
-                    99,
-                    1)
+                Text = bm.Label,
+                TextSize = 10.5f,
+                Background = isActive
+                    ? MakeGradientDrawable([TabActiveStart.ToArgb(), TabActiveEnd.ToArgb()], GlassBorderSoft, 99, 1)
+                    : MakeRoundedDrawable(GlassSurfaceSubtle, GlassBorderSoft, 99, 1)
             };
-            chip.SetTextColor(isActive ? Color.ParseColor("#081018") : TextPrimary);
-            chip.SetTypeface(Typeface.DefaultBold, isActive ? TypefaceStyle.Bold : TypefaceStyle.Normal);
-            chip.SetPadding(Dp(9), Dp(4), Dp(9), Dp(4));
+            chip.SetTextColor(isActive ? TabActiveText : TextPrimary);
+            chip.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
+            chip.SetPadding(Dp(12), Dp(5), Dp(12), Dp(5));
             var lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
-            lp.RightMargin = Dp(5);
+            lp.RightMargin = Dp(6);
             chip.Click += (_, _) => NavigateTo(bm.Url);
 
             if (!bm.IsPreset)
@@ -861,35 +927,47 @@ public sealed class FloatingBrowserService : Service
         _starButton.SetTextColor(saved ? AmberColor : TextSecondary);
     }
 
+    private void UpdateLockIcon(string? url)
+    {
+        var isHttps = url?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true;
+        _lockIconText.Text = isHttps ? "🔒" : "🌐";
+    }
+
     private void UpdateImportIndicators()
     {
         var host = FloatingBrowserBookmarks.GetDisplayHost(_currentPageUrl);
         var active = _hostSupportsImport || _pageHasFileInput;
         if (active)
         {
-            _importButton.Text = "↑ Import";
-            _importButton.SetTextColor(GreenColor);
-            _importButton.Background = MakeRoundedDrawable(Color.ParseColor("#142A22"), GreenColor, 6, 1);
+            _importButton.Text = "⇧ Import";
+            _importButton.SetTextColor(TextPrimary);
+            _importButton.Background = MakeGradientDrawable(
+                [ImportGradStart.ToArgb(), ImportGradEnd.ToArgb()],
+                GlassBorderSoft,
+                14,
+                1);
+            _statusDot.Background = MakeRoundedDrawable(GreenColor, Color.Transparent, 99, 0);
             _importStatusText.Text = _pageHasFileInput
-                ? $"● File import detected · {host}"
-                : $"● File import ready · {host}";
-            _importStatusText.SetTextColor(GreenColor);
+                ? $"File import detected · {host}"
+                : $"File import ready · {host}";
+            _importStatusText.SetTextColor(TextSecondary);
             _bubbleImportDot.Visibility = ViewStates.Visible;
         }
         else
         {
             _importButton.Text = "Import";
-            _importButton.SetTextColor(TextSecondary);
-            _importButton.Background = MakeRoundedDrawable(SurfaceAltColor, BorderColor, 6, 1);
-            _importStatusText.Text = $"○ Standard site · {host}";
-            _importStatusText.SetTextColor(TextSecondary);
+            _importButton.SetTextColor(Color.ParseColor("#CCFFFFFF"));
+            _importButton.Background = MakeRoundedDrawable(GlassSurface, GlassBorderSoft, 14, 1);
+            _statusDot.Background = MakeRoundedDrawable(Color.ParseColor("#66FFFFFF"), Color.Transparent, 99, 0);
+            _importStatusText.Text = $"Standard site · {host}";
+            _importStatusText.SetTextColor(Color.ParseColor("#99FFFFFF"));
             _bubbleImportDot.Visibility = ViewStates.Gone;
         }
     }
 
     private void OpenImportSheet()
     {
-        _importSheetHostText.Text = $"Import File — {FloatingBrowserBookmarks.GetDisplayHost(_currentPageUrl)}";
+        _importSheetHostText.Text = $"Data Manager — {FloatingBrowserBookmarks.GetDisplayHost(_currentPageUrl)}";
         _importSheetOverlay.Visibility = ViewStates.Visible;
     }
 
@@ -1184,13 +1262,13 @@ public sealed class FloatingBrowserService : Service
         _overlayToastText.Text = message;
         if (isError)
         {
-            _overlayToastText.SetTextColor(AccentPink);
-            _overlayToastText.Background = MakeRoundedDrawable(Color.ParseColor("#3B1823"), AccentPink, 8, 1);
+            _overlayToastText.SetTextColor(Color.ParseColor("#FFD0D6"));
+            _overlayToastText.Background = MakeRoundedDrawable(Color.ParseColor("#E65A1F31"), DotRed, 14, 1);
         }
         else
         {
-            _overlayToastText.SetTextColor(GreenColor);
-            _overlayToastText.Background = MakeRoundedDrawable(Color.ParseColor("#142A22"), GreenColor, 8, 1);
+            _overlayToastText.SetTextColor(SupportedText);
+            _overlayToastText.Background = MakeRoundedDrawable(Color.ParseColor("#E6114445"), GreenColor, 14, 1);
         }
         _overlayToastText.Visibility = ViewStates.Visible;
 
@@ -1355,32 +1433,35 @@ public sealed class FloatingBrowserService : Service
         manager.CreateNotificationChannel(channel);
     }
 
-    private Button MakeHeaderPill(string text, Color fg, Color bg)
+    private Button MakeImportPillButton(string text, bool active)
     {
         var btn = new Button(this)
         {
             Text = text,
-            TextSize = 10f,
-            Background = MakeRoundedDrawable(bg, fg, 6, 1)
+            TextSize = 10.5f,
+            Background = active
+                ? MakeGradientDrawable([ImportGradStart.ToArgb(), ImportGradEnd.ToArgb()], GlassBorderSoft, 14, 1)
+                : MakeRoundedDrawable(GlassSurface, GlassBorderSoft, 14, 1)
         };
         btn.SetAllCaps(false);
         btn.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
-        btn.SetTextColor(fg);
-        btn.SetPadding(Dp(8), 0, Dp(8), 0);
+        btn.SetTextColor(active ? TextPrimary : Color.ParseColor("#CCFFFFFF"));
+        btn.SetPadding(Dp(10), 0, Dp(10), 0);
         btn.SetMinimumWidth(0);
         btn.SetMinimumHeight(0);
         return btn;
     }
 
-    private Button MakeHeaderIconButton(string text, Color fg, Color bg, Color border)
+    private Button MakeGlassIconButton(string text, Color fg, int sizeDp, int radiusDp)
     {
         var btn = new Button(this)
         {
             Text = text,
-            TextSize = 12f,
-            Background = MakeRoundedDrawable(bg, border, 6, 1)
+            TextSize = 12.5f,
+            Background = MakeRoundedDrawable(GlassSurface, GlassBorderSoft, radiusDp, 1)
         };
         btn.SetAllCaps(false);
+        btn.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
         btn.SetTextColor(fg);
         btn.SetPadding(0, 0, 0, 0);
         btn.SetMinimumWidth(0);
@@ -1388,11 +1469,44 @@ public sealed class FloatingBrowserService : Service
         return btn;
     }
 
-    private LinearLayout.LayoutParams MakeIconLp()
+    private View MakeTrafficDot(Color color, Action onClick, bool addRightMargin = true)
     {
-        var lp = new LinearLayout.LayoutParams(Dp(26), Dp(26));
-        lp.RightMargin = Dp(4);
+        var dot = new View(this)
+        {
+            Background = MakeRoundedDrawable(color, Color.ParseColor("#33FFFFFF"), 99, 0),
+            Clickable = true
+        };
+        var lp = new LinearLayout.LayoutParams(Dp(10), Dp(10));
+        if (addRightMargin) lp.RightMargin = Dp(5);
+        dot.LayoutParameters = lp;
+        dot.Click += (_, _) => onClick();
+        return dot;
+    }
+
+    private View MakeDivider()
+    {
+        var div = new View(this)
+        {
+            LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Math.Max(1, Dp(1)))
+        };
+        div.SetBackgroundColor(GlassDivider);
+        return div;
+    }
+
+    private LinearLayout.LayoutParams MakeIconLp(int sizeDp, int rightMarginDp)
+    {
+        var lp = new LinearLayout.LayoutParams(Dp(sizeDp), Dp(sizeDp));
+        lp.RightMargin = Dp(rightMarginDp);
         return lp;
+    }
+
+    private GradientDrawable MakeGradientDrawable(int[] colors, Color stroke, int radiusDp, int strokeDp)
+    {
+        var d = new GradientDrawable(GradientDrawable.Orientation.TlBr, colors);
+        d.SetCornerRadius(Dp(radiusDp));
+        if (strokeDp > 0)
+            d.SetStroke(Dp(strokeDp), stroke);
+        return d;
     }
 
     private GradientDrawable MakeRoundedDrawable(Color fill, Color stroke, int radiusDp, int strokeDp)
@@ -1400,7 +1514,8 @@ public sealed class FloatingBrowserService : Service
         var d = new GradientDrawable();
         d.SetColor(fill);
         d.SetCornerRadius(Dp(radiusDp));
-        d.SetStroke(Dp(strokeDp), stroke);
+        if (strokeDp > 0)
+            d.SetStroke(Dp(strokeDp), stroke);
         return d;
     }
 
@@ -1450,6 +1565,7 @@ public sealed class FloatingBrowserService : Service
             CurrentUrl = url;
             if (!owner._urlInput.HasFocus)
                 owner._urlInput.Text = url;
+            owner.UpdateLockIcon(url);
             owner._hostText.Text = FloatingBrowserBookmarks.GetDisplayHost(url);
             owner._hostSupportsImport = FloatingBrowserBookmarks.IsFileImportSupportedHost(url);
             owner._pageHasFileInput = false;
