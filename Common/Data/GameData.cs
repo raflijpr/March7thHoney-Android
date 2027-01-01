@@ -53,8 +53,39 @@ public static partial class GameData
     /// </summary>
     public static RealityShowConfig RealityShowConfig { get; set; } = new();
 
+    /// <summary>Clockie scripts, checkpoints and card effects from Config/Custom/ClockPark.json.</summary>
+    public static ClockParkConfig ClockParkConfig { get; set; } = new();
+
+    /// <summary>Underground Treasure Hunt floors and grid rules, reloaded independently from the cache.</summary>
+    public static TreasureDungeonConfig TreasureDungeonConfig { get; set; } = new();
+
+    /// <summary>Allowed scene group transitions from Config/Custom/SceneGroupStates.json.</summary>
+    public static SceneGroupStateConfig SceneGroupStates { get; set; } = new();
+
+    /// <summary>Floors that move whole groups together, from Config/Custom/GroupCarriers.json.</summary>
+    public static GroupCarrierConfig GroupCarriers { get; set; } = new();
+
     /// <summary>Cosmos in a Box (StarRoads) star maps from Config/Custom/StarRoads.json, kept out of Resource.bin.</summary>
     public static StarRoadsConfig StarRoadsConfig { get; set; } = new();
+
+    public static TrackPhotoConfig TrackPhotoConfig { get; set; } = new();
+
+    public static MusicRhythmConfig MusicRhythmConfig { get; set; } = new();
+
+    public static Dictionary<int, ContentAccessRule> ContentAccess { get; set; } = [];
+
+    public static AetherDivideConfig AetherDivide { get; set; } = new();
+
+    public static PlanarOrnamentConfig PlanarOrnaments { get; set; } = new();
+
+    public static SpaceZooConfig SpaceZooConfig { get; set; } = new();
+
+    public static TarotBookConfig TarotBookConfig { get; set; } = new();
+
+    public static SwordTrainingConfig SwordTrainingConfig { get; set; } = new();
+
+    /// <summary>Newspaper conditions and publication rules from Config/Custom/LimaoNews.json.</summary>
+    public static LimaoNewsConfig LimaoNewsConfig { get; set; } = new();
 
     /// <summary>Flying saucer and Raiden tables from Config/Custom/FlyingSaucer.json, kept out of Resource.bin.</summary>
     public static FlyingSaucerConfig FlyingSaucerConfig { get; set; } = new();
@@ -64,6 +95,9 @@ public static partial class GameData
 
     /// <summary>Our Wondrous Journey (ChallengeHoriz) tables from Config/Custom/ChallengeHoriz.json, kept out of Resource.bin.</summary>
     public static ChallengeHorizConfig ChallengeHorizConfig { get; set; } = new();
+
+    /// <summary>The relics /build equips, from Config/Custom/RelicBuild.json, kept out of Resource.bin.</summary>
+    public static RelicBuildConfig RelicBuildConfig { get; set; } = new();
 
     /// <summary>Version reward terms from Config/Custom/ActivityVersionReward.json, kept out of Resource.bin.</summary>
     public static ActivityVersionRewardConfig ActivityVersionRewardConfig { get; set; } = new();
@@ -82,6 +116,10 @@ public static partial class GameData
     #region Activity
 
     public static B51RacingResourceCatalog B51RacingData { get; private set; } = new();
+
+    public static Dictionary<int, ActivityQuestRewardConfigExcel> ActivityQuestRewardConfigData { get; set; } = [];
+    public static Dictionary<int, ActivityQuestRewardTabExcel> ActivityQuestRewardTabData { get; set; } = [];
+    public static Dictionary<int, ActivityQuestRewardDataExcel> ActivityQuestRewardDataData { get; set; } = [];
 
     public static ActivityConfig ActivityConfig { get; set; } = new();
 
@@ -177,6 +215,9 @@ public static partial class GameData
 
     public static Dictionary<int, CocoonConfigExcel> CocoonConfigData { get; private set; } = [];
     public static Dictionary<int, FarmElementConfigExcel> FarmElementConfigData { get; private set; } = [];
+
+    // The same rows by ID * 10 + WorldLevel; read through FarmElementConfigExcel.Find.
+    public static Dictionary<int, FarmElementConfigExcel> FarmElementByIdData { get; private set; } = [];
     public static Dictionary<int, StageConfigExcel> StageConfigData { get; private set; } = [];
     public static Dictionary<int, RaidConfigExcel> RaidConfigData { get; private set; } = [];
     public static Dictionary<int, MazeBuffExcel> MazeBuffData { get; private set; } = [];
@@ -431,6 +472,8 @@ public static partial class GameData
     public static Dictionary<int, BattlePassConfigExcel> BattlePassConfigData { get; } = [];
     public static Dictionary<int, BattlePassLevelExcel> BattlePassLevelData { get; } = [];
     public static Dictionary<int, BattlePassWeekConfigExcel> BattlePassWeekConfigData { get; } = [];
+    public static Dictionary<int, CityShopConfigExcel> CityShopConfigData { get; } = [];
+    public static Dictionary<int, CityShopRewardListExcel> CityShopRewardListData { get; } = [];
     public static AvatarEnergyConfig AvatarEnergy { get; set; } = new();
     public static HashSet<int> BattlePassRewardItemIds { get; } = [];
     public static Dictionary<int, EquipmentExpTypeExcel> EquipmentExpTypeData { get; } = [];

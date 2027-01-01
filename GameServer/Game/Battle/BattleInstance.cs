@@ -15,6 +15,7 @@ using March7thHoney.GameServer.Game.Calyx;
 using March7thHoney.GameServer.Game.GridFight;
 using March7thHoney.GameServer.Game.GridFight.Battle;
 using March7thHoney.GameServer.Game.Lineup;
+using March7thHoney.GameServer.Game.LuaMod;
 using March7thHoney.GameServer.Game.Player;
 using March7thHoney.GameServer.Game.Scene;
 using March7thHoney.GameServer.Game.Scene.Entity;
@@ -70,6 +71,11 @@ public class BattleInstance(PlayerInstance player, LineupInfo lineup, List<Stage
             StageId = Stages[0].StageID;
     }
 
+    // Finishing a battle can change scenes before the mission callback runs. Keep the encounter's
+    // original location so an objective on the destination floor cannot consume the same victory.
+    internal int OriginPlaneId { get; } = player.SceneInstance?.PlaneId ?? player.Data.PlaneId;
+    internal int OriginFloorId { get; } = player.SceneInstance?.FloorId ?? player.Data.FloorId;
+
     public int BattleId { get; set; } = ++player.NextBattleId;
     public int StaminaCost { get; set; }
     public int WorldLevel { get; set; }
@@ -77,6 +83,12 @@ public class BattleInstance(PlayerInstance player, LineupInfo lineup, List<Stage
     // CocoonConfig.ID of a calyx / cavern / echo-of-war battle; 0 for everything else (including farm elements,
     // which also set CocoonWave). Read by the CocoonFinish / FarmTypeCocoonFinish / AnyCocoonFinish handlers.
     public int CocoonId { get; set; }
+    /// <summary>
+    ///     Null unless the battle is a Stagnant Shadow stage started without a scene monster. Otherwise the entity of the
+    ///     shadow the player activated on the map, or 0 when the fight came from the guide and has no such entity.
+    /// </summary>
+    public int? FarmSourceEntityId { get; set; }
+
     public int MappingInfoId { get; set; }
     public int RoundLimit { get; set; }
     public int StageId { get; set; } = stages.Count > 0 ? stages[0].StageID : 0; // Set to 0 when hit monster
@@ -91,6 +103,9 @@ public class BattleInstance(PlayerInstance player, LineupInfo lineup, List<Stage
 
     /// <summary>/spawn HP override: max and current HP of every battle monster (0 = unchanged).</summary>
     public uint CustomHp { get; set; }
+
+    /// <summary>The request of a Lua mod that this battle was started for; null for every other battle.</summary>
+    public LuaFight? LuaFight { get; set; }
 
     /// <summary>Every scene monster in this fight was created by /spawn, so it must not advance missions.</summary>
     public bool IsGmSpawnedEncounter => EntityMonsters.Count > 0 && EntityMonsters.All(monster => monster.IsGmSpawned);
@@ -110,7 +125,11 @@ public class BattleInstance(PlayerInstance player, LineupInfo lineup, List<Stage
     public Dictionary<int, BattleTargetList> BattleTargets { get; set; } = [];
     public BattleCollegeConfigExcel? CollegeConfigExcel { get; set; }
     public PVEBattleResultCsReq? BattleResult { get; set; }
+    /// <summary>An avatar opened the battle with an element one of its enemies is weak to.</summary>
+    public bool OpenedOnWeakness { get; set; }
+
     public bool IsTournRogue { get; set; }
+    internal March7thHoney.Database.RogueTourn.PlanarRun? Planar { get; set; }
     public bool IsTrialActivityBattle { get; set; }
     public GridFightSession? GridFightContext { get; set; }
     public CalyxOverrideContext? CalyxOverride { get; set; }
@@ -118,9 +137,15 @@ public class BattleInstance(PlayerInstance player, LineupInfo lineup, List<Stage
     public RealityShowBattleContext? RealityShowContext { get; set; }
     public ChallengeChiefBattleContext? ChallengeChiefContext { get; set; }
 
+    // An isolated activity roster must be echoed on settlement as well as on entry. The optional check
+    // runs before the active battle is released so a bad report cannot discard a valid attempt.
+    public List<AvatarLineupData>? ActivityLineupOverride { get; set; }
+    public Func<PVEBattleResultCsReq, bool>? ActivityResultValidator { get; set; }
+
     /// <summary>An activity battle fought with its own team: the result must not touch the player's lineups.</summary>
     public bool HasActivityLineup =>
-        FinalityContext != null || RealityShowContext != null || ChallengeChiefContext != null;
+        ActivityLineupOverride != null || FinalityContext != null || RealityShowContext != null ||
+        ChallengeChiefContext != null;
 
     public delegate ValueTask OnBattleEndDelegate(BattleInstance battle, PVEBattleResultCsReq req);
 
@@ -128,9 +153,14 @@ public class BattleInstance(PlayerInstance player, LineupInfo lineup, List<Stage
 
     public async ValueTask TriggerOnBattleEnd()
     {
-        if (OnBattleEnd != null)
-            await OnBattleEnd(this, BattleResult!);
+        if (OnBattleEnd == null || BattleResult is not { } result) return;
+        // Invoking a multicast delegate directly only returns the last ValueTask. Activity settlement must
+        // finish recording its wave objectives before mission aggregation and the result response.
+        foreach (var handler in Delegate.EnumerateInvocationList(OnBattleEnd))
+            await handler(this, result);
     }
+
+    public ItemList BonusDrops { get; } = new();
 
     public async Task<ItemList> GetDropItemListAsync()
     {
@@ -138,9 +168,29 @@ public class BattleInstance(PlayerInstance player, LineupInfo lineup, List<Stage
         var list = new ItemList();
 
         foreach (var item in MonsterDropItems) list.ItemList_.Add(item.ToProto());
+        if (Planar != null) return list;
 
-        foreach (var item in await Player.InventoryManager!.HandleMappingInfo(MappingInfoId, WorldLevel))
-            list.ItemList_.Add(item.ToProto());
+        var runs = 1;
+        CocoonConfigExcel? paid = null;
+        if (CocoonId > 0 && CalyxOverride == null &&
+            GameData.CocoonConfigData.TryGetValue(CocoonId * 100 + WorldLevel, out var config) &&
+            config.MappingInfoID == MappingInfoId && config.StaminaCost > 0 && CocoonWave > 0 &&
+            (long)config.StaminaCost * CocoonWave == StaminaCost)
+        {
+            runs = CocoonWave;
+            paid = config;
+        }
+        else if (CocoonId == 0 && CalyxOverride == null && CocoonWave > 1 && StaminaCost > 0)
+        {
+            runs = CocoonWave;
+        }
+        for (var i = 0; i < runs; i++)
+            foreach (var item in await Player.InventoryManager!.HandleMappingInfo(MappingInfoId, WorldLevel))
+                list.ItemList_.Add(item.ToProto());
+
+        if (paid != null && Player.ActivityManager is { } activities)
+            foreach (var item in await activities.GrantCocoonBonus(paid, runs))
+                BonusDrops.ItemList_.Add(item.ToProto());
 
         if (CollegeConfigExcel == null ||
             Player.BattleCollegeData?.FinishedCollegeIdList.Contains(CollegeConfigExcel.ID) != false)
@@ -230,7 +280,8 @@ public class BattleInstance(PlayerInstance player, LineupInfo lineup, List<Stage
                     {
                         specialAvatar.CheckLevel(Player.Data.WorldLevel);
                         avatarInstance = specialAvatar;
-                        avatarType = AvatarType.AvatarTrialType;
+                        avatarType = Lineup.GetIndex() == LineupInfo.ReturnTeamIndex
+                            ? AvatarType.AvatarReturnAssistType : AvatarType.AvatarTrialType;
                     }
                 }
                 else
@@ -258,7 +309,7 @@ public class BattleInstance(PlayerInstance player, LineupInfo lineup, List<Stage
         var result = new List<BattleAvatar>();
         var collection = new PlayerDataCollection(Player.Data, Player.InventoryManager!.Data, Lineup);
 
-        if (CalyxOverride?.LineupOverride is { Count: > 0 } lineupOverride)
+        if ((CalyxOverride?.LineupOverride ?? ActivityLineupOverride) is { Count: > 0 } lineupOverride)
         {
             for (var index = 0; index < lineupOverride.Count; index++)
             {
@@ -386,7 +437,7 @@ public class BattleInstance(PlayerInstance player, LineupInfo lineup, List<Stage
                 proto);
         }
         else if ((CalyxOverride?.LineupOverride ?? FinalityContext?.LineupOverride ??
-                  RealityShowContext?.LineupOverride) is { Count: > 0 } lineupOverride)
+                  RealityShowContext?.LineupOverride ?? ActivityLineupOverride) is { Count: > 0 } lineupOverride)
         {
             avatars = [.. lineupOverride];
             var collection = new PlayerDataCollection(Player.Data, Player.InventoryManager!.Data, Lineup);
@@ -467,12 +518,25 @@ public class BattleInstance(PlayerInstance player, LineupInfo lineup, List<Stage
 
         // global buff
         foreach (var buff in GameData.AvatarGlobalBuffConfigData.Values)
-            if (Player.AvatarManager!.GetFormalAvatar(buff.AvatarID) != null)
-                // add buff
-                Buffs.Add(new MazeBuff(buff.MazeBuffID, 1, -1)
-                {
-                    WaveFlag = -1
-                });
+        {
+            var owner = Player.AvatarManager!.GetFormalAvatar(buff.AvatarID);
+            if (owner == null) continue;
+
+            Buffs.Add(new MazeBuff(buff.MazeBuffID, 1, -1)
+            {
+                WaveFlag = -1
+            });
+
+            // Aeon Aha's passive reads her SPD. The client takes owners that are not in the team from this second
+            // list (appendAvatarList in its battle check), separate from the fielded avatars.
+            if (!buff.AppendAvatarToBattle || GridFightContext != null ||
+                proto.BattleAvatarList.Any(x => x.Id == buff.AvatarID)) continue;
+
+            var appended = owner.ToBattleProto(
+                new PlayerDataCollection(Player.Data, Player.InventoryManager!.Data, Lineup));
+            appended.Index = (uint)(proto.BattleAvatarList.Count + proto.FFMMNDGMKMO.Count);
+            proto.FFMMNDGMKMO.Add(appended);
+        }
 
         foreach (var buff in Buffs)
         {

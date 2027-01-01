@@ -16,6 +16,8 @@ dotnet run --project scripts/LoginSceneRegression/LoginSceneRegression.csproj -c
 
 选项：
 
+- `--resources <客户端导出目录>` 选择与缓存同版本的原始资源。传入目录时必须存在 `GachaBasicInfo.json`。未传目录时使用默认资源目录，缺表会明确跳过卡池兼容性检查。
+- `--resource-version 4.8.51` 指定导出版本，配合 `--resource-cache` 使用。
 - `--legacy-cache <升级前的 Resource.bin>`：额外验证升级前缓存的反序列化和过期检查。
 - `--resource-cache <新生成的 Resource.bin>`：使用从原始资源重新生成的缓存代替 `Config/Resource.bin`，例如在替换该文件之前。缓存只复制到临时目录，不改写源文件。
 
@@ -38,7 +40,7 @@ dotnet run --project scripts/LoginSceneRegression/LoginSceneRegression.csproj -c
 ### 协议细节
 
 - 数值标签：`SceneMapInfo.floor_id=14`、`retcode=6`。失败返回码独立编码；强制字段映射优先于旧版本推断；同时合并原始名与语义名作用域。
-- `CommonRogueQueryScRsp`：查询类型即 `CCKJAEDDDCL` oneof 分支的字段号，按当前生成的协议代码读取。功能解锁分支 `CCKJAEDDDCL.BBEKBJPHEJKFieldNumber` 在 4.5 为 `15`、4.6 为 `1`、4.7 为 `10`、4.8 为 `15`。只有该分支带解锁集合，保持请求顺序与重复项；其余三类查询保持无分支，不臆造状态。
+- `CommonRogueQueryScRsp`：查询类型即 `CCKJAEDDDCL` oneof 分支的字段号，按当前生成的协议代码读取。功能解锁分支 `CCKJAEDDDCL.BBEKBJPHEJKFieldNumber` 在 4.5 为 `15`、4.6 为 `1`、4.7 为 `10`、4.8 为 `15`、4.8.51 为 `12`。只有该分支带解锁集合，保持请求顺序与重复项；其余三类查询保持无分支，不臆造状态。
 - `SocialPlayGetDataCsReq`、`PetMarbleGetDataCsReq`、`PetMarbleGetCycleTrialPetsCsReq` 有处理器，经源生成的 opcode 表注册。回包中所有单值子消息（递归 5 层，oneof 与列表除外）都以空消息下发，而不是未处理请求的空包体，避免客户端收到 null。补齐时不选择 oneof、不添加列表项。
 - 社交玩法房主（`MainFixRegression.cs` 中的 `SocialPlayRoomOwner`）：`SocialPlayPreCheckEnterRoomCsReq` 与社交玩法 `EnterSceneCsReq` 指定无账号的 uid 时返回 `RET_FRIEND_PLAYER_NOT_FOUND`，不留下待进入或当前房间，也不为该 uid 保存 `TrainCakeCatchData` 行或添加 `UidInstanceMap` 条目。对已存在的离线账号预检成功，使用未保存的默认房间视图。
 
@@ -46,6 +48,7 @@ dotnet run --project scripts/LoginSceneRegression/LoginSceneRegression.csproj -c
 
 - 楼层存档条件：AND/OR/NOT 真值表、各比较运算符，以及缓存省略比较符时的等于语义。
 - 恢复活动楼层变量置 `1` 的规则：有关联活动任务的 Town/Maze 楼层，资源默认为 `0` 的变量统一补为 `1`（`*_IsHidden` 除外）；显式存档值仍然优先；不写入玩家存档。启用任务系统时，`SceneStateByMainMission`/`WorldStateByMainMission` 不再补 `1`，保留资源默认值（官服对 `20001001` 下发 `0`），由剧情写入的存档值决定；未启用任务系统时仍补 `1`。在长乐天 `10202001/170`（虚构叙事入口）和流梦礁 `10304001/145`（末日幻影入口）上验证实际实体创建、传送下发、登录恢复、重复同步和存档覆盖，而不只是判断组开关。
+- `GetSceneMapInfo` 对玩家不在的楼层使用相同的默认值，因此其地图会列出挑战入口 `10202001/170` 和 `10304001/145`；显式保存的 0 仍会隐藏它们。
 - 地图组回包（对照官服 4.6）：楼层 `10001001` 的客户端 NPC 组 `4` 与自动任务触发组 `5` 即使没有服务端实体，也按任务条件进入 `maze_group_list`。`client_group_mission_info` 与同楼层的场景任务状态同步：前置主任务 `1000300` 已完成、`1000301` 进行中时字段可见，`1000302` 完成后组 `5` 卸载。当前及非当前楼层都检查客户端任务状态；当前楼层保留延迟卸载期间已加载的组；不改真实玩家存档。
 - 任务状态列表按客户端组的加载/卸载条件与关联任务推导。楼层 `10001001` 与官服 4.6 入场快照的 32 个子任务逐项一致；进行中的剧情对话 `100030103` 不再进入入场快照，只经任务同步流下发。该推导在其余已抓包楼层的子任务集合上也逐项吻合。
 - 精确排除仙舟异常道具：保留星槎海中枢 `10201001/280/300001` 与长乐天 `10202001/208/300001` 两项 `PCOnly` 抓包排除，并恢复旧安卓修复中的 `10202001/144/300003`、`10202001/208/300002` 排除。初始加载、直接创建和强制加载遵循同一规则；长乐天空组 `208`、星槎海中枢空组 `280` 不重复加载。
@@ -65,6 +68,7 @@ dotnet run --project scripts/LoginSceneRegression/LoginSceneRegression.csproj -c
 - 收容舱段斜坡怪物袭击，使用真实楼层 `20002001`、组 `5`、实例 `200007` 与内存 KCP 请求处理器：无命中目标的投射物（官服 4.6 seq 9469-9471）只返回 ACK，不创建战斗，也不清理场景召唤物。攻击来源始终取 `attacked_by_entity_id`，不会因 `cast_entity_id` 恰好等于角色实体 ID 而变成玩家攻击。还覆盖无效来源与目标、玩家正常攻击、怪物实际命中玩家时的遇袭 buff 与怪物 ID、重复请求复用战斗，以及缺少怪物 ability 的兼容路径。
 - 在同一楼层，Archer 的秘技命中后即使只在 `hit_target_entity_id_list` 中报告怪物，也会进入战斗。同时收到命中和投射物结束标签时，响应只下发一次目标和入战增益。投射物未命中便结束时不会进入战斗。4.7.51 缓存缺少艾莲和耀嘉音的场景技能文件，两人的普攻命中并结束投射物时仍会触发战斗，响应会携带完整编队。这些用例要求缓存包含三位角色的数据。
 - `/spawn`：参数解析（`lv`/`hp`/`s`/`x`/`r`；以 `/`、`|`、`\` 分波，每波 5 只自动分波；无效 ID 汇总报告）与 ID 解析（`monster`、NPC 怪物、经模板映射的战斗 MonsterID、物件、纯战斗怪物）。长乐天没有怪物配置时报告无模板。在资源中首个含可用怪物组的 Maze 楼层上，生成的怪物借用已加载组的组/实例/EventID，带偏移半径且旋转为零。战斗中自定义波次替换关卡波次（波次号 1..N、固定关卡、等级与血量覆盖）；只覆盖血量时保留关卡波次。混入真实怪物的战斗仍计入任务。生成的物件为 Open 状态，不带模板的事件/宝箱/交互，状态不写入存档。无效 ID、不存在的关卡、实体上限、缺少 ID 以及模拟宇宙场景都不会生成实体。
+- 多次挑战（`MultipleDropRegression.cs`、`FarmElementRegression.cs`）：拟造花萼和凝滞虚影请求的次数在 `HECCOBFBJFI` 里，`wave` 为 0。扣除的体力、发放的次数和回包里的次数一致；次数超过体力或表里的上限时不开战。从指南打虚影时，当前地图上的虚影仍在，也不会多给它的掉落；在已激活的虚影处再次挑战则照常给。虚影扫荡按 ID 查找。这些用例不能证明客户端能按次数打完花萼的每一波。
 
 ### 角色
 
@@ -102,6 +106,7 @@ dotnet run --project scripts/LoginSceneRegression/LoginSceneRegression.csproj -c
 - 兼容：`MapEntranceLD.json` 已纳入入口资源；经典 Rogue 的 904 地图可由站点房间池完整生成；ChessRogue 在开始包省略骰面分支时选择完整的默认分支；RogueMagic 查询包含非空区域和必需的嵌套信息；没有存档时差分宇宙大厅入口和徽标默认开启。
 - 房间出口：锚点组的 `PROP_ROGUE_DOOR` 携带指向下一房间的 `rogue_game_info{room_id, MAJKFIMPOOF}`。战斗房间以 Closed 加载并忽略已存的道具状态。祝福待选时不开门；经真实 `HandleRogueCommonPendingActionCsReq` 选择后，在响应之前下发 Open 刷新。没有祝福可选的战斗胜利直接开门。开门状态不写入楼层道具存档。
 - 祝福：缓存保留经典 `RogueBuffExcel` 与差分宇宙 `RogueTournBuffExcel` 子类型；`RogueBuffGroup` 按 4.5 混淆键加载，`100005` 等祝福组完整解析为经典祝福。原始 `RogueBuffGroup.json` 存在时，过期检查接受当前缓存，拒绝祝福组塌缩到 id `0` 的旧缓存。首个战斗房间胜利后从真实祝福组抽出 3 个经典祝福，两条 `SyncRogueCommonPendingActionScNotify` 下发相同选项，并可选入对局。
+- 能力树（`RogueTalentRegression.cs`）：全部点亮时，战斗携带官方 4.8 的 34 个增益，开局拥有 100 宇宙碎片且能量全满；“重置祝福”每次抽取可花费 30 碎片重置一次，重新登录后也不会重复提供；首场战斗胜利后追加一次“额外祝福”抽取；每个回响构音需要对应的天赋。没有天赋时以上均不生效。
 - 离开：已胜利但未离开的对局在重新登录时被丢弃，而登录仍恢复其房间场景。此时 `LeaveRogueCsReq` 不结算，直接返回大厅（先 `1491`，再是附带队伍与大厅场景的成功响应，并清除额外队伍）。不在模拟宇宙房间时仍返回状态不匹配。
 - 命令号：祝福强化监听 `1858` 并在 `1849` 回复（`5571/5588` 属于 ChessRogue）。`PickRogueAvatarCsReq`（`1846`）在 `1840` 回显两组角色：请求字段 #14 的特殊角色写入响应字段 #9，请求字段 #9 的基础角色写入响应字段 #2。
 - 大厅图鉴机械臂（`80112001/3/300003`、`300008`，`Prop_Rogue_Gallery`）：任务系统关闭、漫游测试中黑塔的最终对话 `403000221` 已完成或主任务 `4030002` 已完成时以 Open 加载；最终对话之前保持原有的 Closed 状态。已解锁阶段兼容旧存档中的 Closed 状态和缺少 JsonPath 的资源。
@@ -141,6 +146,9 @@ dotnet run --project scripts/LoginSceneRegression/LoginSceneRegression.csproj -c
 
 代码：`scripts/LoginSceneRegression/ChallengeRegression.cs`。
 
+- `ForgottenHallRegression.cs` 使用 4.8.51 的 1039 组。从帕姆短信和「流光忆彩」进入观景车厢，核对镜子地图组、对话上报、旧存档的隐藏解锁、首战及返回。检查常驻关卡、混沌回忆 5801–5812 和三节点 5813。开局和重试都从响应本身取场景，换半使用服务器传送通知。把回包里实际收到的队长和敌人实体号发给 `SceneCastSkill`，检查战斗关卡与怪物波次。还会重放上一节点的命中事件，并检查战斗中、结束后和未开局的重试。实机需另看模型、碰撞、切换与重试画面。
+
+- 4.8.0 缓存需要包含异相仲裁第 12 期（楼层 `30148001`，组 19 和 20）和虚构叙事 20294（楼层 `30148002`）的场景。骰子活动检查通过入口 `2058105` 进入楼层 `20581001`，核对玩家是否到达组 159 的 1 号锚点。原始资源要求见[楼层文件缺失说明](resource-regression.zh-CN.md#480-导出缺少楼层文件)。
 - 虚构叙事、混沌回忆、末日幻影、异相仲裁的结算。虚构叙事取缓存中 ID 最大的两关挑战，直接喂入战斗结果而不打真实战斗。
   - 虚构叙事：战斗的目标列表 1 携带 `10003` 分数容器，列表 5 携带该关自己的目标，初值都是本次运行的分数。场景内仍有怪时，胜利会记分并留在第 1 关。退出不改写分数（旧逻辑会把负差值转成约 42 亿）。重打时客户端回报的累计分只减去另一关的分数，第 1 关保留先前得分；第 2 关只减第 1 关得分。最终结算把完成状态和第 2 关分数写入挑战存档，历史记录拆分总分和两关得分。
   - 混沌回忆：两关胜利后存档为完成状态，剩余轮数与内存一致；失败结算存档为失败状态。最后一场战斗的轮数计入星数和记录。初期忘却之庭的单节点关卡无需第二队即可开始，并允许一名角色倒下。
@@ -158,19 +166,34 @@ dotnet run --project scripts/LoginSceneRegression/LoginSceneRegression.csproj -c
 
 ### 活动
 
-- 角色试用（TrialActivity）：`Config/Custom/ActivityConfig.json` 包含官服 4.6 排期中全部 19 个试用模块（面板 20011/20064/20087/20091/20092/20093）；`Config/Custom/Banners.json` 完整加载 4.6 的 15 个卡池，UP 与展示物品都存在于资源缓存中。原始 `AvatarDemoConfig.json` 存在而缓存缺少 `StageType` 时拒绝该缓存；只有缓存的部署不受影响。通过真实请求处理器与内存 KCP 验证：
+- [活动入口与开放条件](../development/activity-access.zh-CN.md)覆盖旅情事记、常时传略、指南以及世界内的交互入口。检查排期、提前体验、引导追踪、正常开放后的地图状态、首次会面记录与重登恢复。版本奖励和双倍掉落会检查重置边界、战斗与扫荡的共享额度和重复请求。
+- 4.8.51 测试版通过 `GachaBasicInfo.json` 核对每个配置池的 ID 和类型。4.8.51 默认只开常驻（1001）和新手（4001）。表里还有 2001、2002、3001、3002，但它们的 `PrefabPath` 面板预制体和 `PoolLabelIcon` 页签图标不在客户端资源清单里，所以表里有对应行不代表卡池能显示。服务端没有把该版本的池号写成硬限制。检查配置行是否丢失或重复、角色是否误用了试用或开拓者路径，以及展示物品是否存在。
+- 角色试用（TrialActivity）按 4.8.51 的 `ActivityModuleDemo` 与面板关联检查试用入口，逐一尝试进入新增的试用关卡，核对阵容、敌人和战斗关卡，退出后确认没有误记通关。原始 `AvatarDemoConfig.json` 存在而缓存缺少 `StageType` 时拒绝该缓存；只有缓存的部署不受影响。通过真实请求处理器与内存 KCP 验证：
   - `SpecialDisplay` 和未知关卡返回 `RetReqParaInvalid`，不影响正在进行的试用。
   - 开始 `315130` 使用 `2001381–2001384` 特殊角色、初始能量 `6500/6500/7500/7000` 和关卡自身的怪物事件；世界 `999` 解析为返回点所在的世界。进入场景失败时回滚到原试用；切换试用保留最初的返回点。
   - `315120` 战斗由怪物事件解析为 `315121`；没有 StageConfig 的 `380060` 解析为 `380050`。
   - 战败不结算。胜利按 `TrialActivityDataChangeScNotify → 场景切换 → CurTrialActivityScNotify → PVEBattleResultScRsp` 的顺序下发，只记录一次，回到返回点并移除试用队伍。离开时回显关卡号且不记录通关。
   - 领奖回包的首项为物品 `1`（星琼）。重复领取、未通关和非试用关卡都被拒绝，不再发放。
   - 试用中重新登录会放弃试用、移除试用队伍并回到返回点。
+- 邦布联动活动 Planarcadia Reverie（ActivityBangboo，`scripts/LoginSceneRegression/ActivityBangbooRegression.cs`，说明见 [ActivityBangboo](../development/activity-bangboo.zh-CN.md)）：经真实处理器与内存 KCP 走完 4.8 命令组 `MFNJLCNMBON` 的流程。覆盖配置与排期（`5014701/5014702` → 面板 `50147`）；七个请求处理器与八个 FinishType（480500–480507）的注册；新账号数据；拒绝锁定关卡、未知关卡和未解锁的邦布；拒绝 GameTransNo 或关卡不符以及重复结算；离开不通关；首次通关逐项核对 RewardData 的物品 ID 和数量（含独立的 Hcoin 字段），并在回包之后发送新关卡 / 新邦布通知，重玩无奖励且星琼余额不变；故事链通关到 304 开放无尽模式并通知；无尽第 1 波存档、第 2 波带同一存档开始、离开保留、失败结束、三波通关更新最佳成绩并完成第 3 波任务、`FFPHBNAGJNP` 结束一局；帖子阅读 / 点赞、演出组与未知 ID；结算统计推进部署、击杀、能量与同场邦布任务；存档表 `PlayerActivityBangboo` 写入 SQLite 后读回。
+- 星际和平盛典：成名之路（RealityShow，`scripts/LoginSceneRegression/RealityShowRegression.cs`，说明见 [RealityShow](../development/reality-show.zh-CN.md)）：经真实处理器与 `BattleManager.EndBattle` 走完命令组 10785–10799。覆盖配置（五个挑战、门槛、评级、决赛 BOSS 与增益都在缓存中）与排期（`5014301`–`5014305` → 面板 `50143`）；四个请求处理器与两个 FinishType（470011/470012）的注册；新账号数据；拒绝先于预热的决赛、空阵容、超员、未知挑战、其他挑战的试用角色、支援角色、重复与未拥有的角色，以及排期外的请求；重放客户端实际发送的预热请求开战（StageID 4320036、四名自有角色），战斗中再次开战被拒绝；预热结算 16 盾 → 2 档，在战斗结果之前通知，不改玩家阵容并完成增益任务；决赛（4320136）携带前两档增益，以 650 条结算，完成 B/A/S 而非 SS 任务；更差的成绩保留最佳，同条数下行动值更少则替换，失败不结算；GetData 返回记录与阵容；重置预热保留决赛最佳；好友排行回包；存档表 `PlayerRealityShow` 写入 SQLite 后读回。
+- 两个活动都存在仓库的 `Resource.bin` 早于新 FinishType 的问题，回归在内存中为相关 FinishWay 行设置类型，并在结束时恢复。
 
 ### 社交功能与命令
 
 - 好友申请：接受或拒绝一个从未申请过的 uid 不改变任何一方；只有收到记录而对方没有发送记录的申请不能接受，并被清除；真实申请只能由接收者拒绝，接受后双方互为好友且两边的申请记录都被清除。
 - 全服聊天：默认联系人 uid `98` 与指令机器人并列显示，在线且置顶，向其发送的好友申请被拒绝；按 uid 精确查询其资料。消息以 `[昵称 / uid]: 内容` 的形式从该联系人转发给所有接收者（包括发送者），不进入指令机器人会话。空消息忽略；超长消息和限流只回复发送者，不转发；滑动窗口按发送者独立计数。每人的历史裁剪到 `MaxHistory`，末尾附欢迎语。uid 与指令机器人冲突或关闭功能时，联系人消失且不转发。
 - `/language`：控制台不能固定语言。别名不区分大小写，只接受 `Config/Languages` 中有对应文件的语言。固定后以新语言回复，`PlayerCommandSender` 使用固定语言；`auto` 清除固定后按客户端语言回复。固定值写入 `Player` 表；旧表自动补充可空的 `LanguagePin` 列，读为未固定。
+
+### Lua 模组
+
+代码：`scripts/LoginSceneRegression/LuaModRegression.cs`。运行 `Config/Mods` 里的脚本，缓存中需要有关卡 `103203` 和 Boss `1004010`。
+
+- `/mod boss` 在 Town、Maze、Train、TownRoom 以外的所有场景类型、副本进行中和战斗中都被拒绝。在大世界里发起的对战，玩家进入模拟宇宙一类的场景后不会再开始。
+- `lv=` 超出 1–100、`hp=` 超出 1–1000000000、小数和文字都被拒绝，并提示允许的范围。
+- 不存在的怪物和玩家没有的角色都被拒绝，包括 ID `0`。
+- 关卡没能开始的请求不留下任何东西：同一事件的下一场战斗是普通战斗，结束时不提示胜负。用 `/mod stop` 退出的对战也没有胜负。
+- 客户端脚本里的回报地址由 `HttpServer.PublicBaseUrl` 得出。未确认的脚本按逐次加长、最长半分钟的间隔重发，模组对战中不重发，最多 `LuaModEngine.MaxModResends` 次；重新登录或重新加载后重新计数。发起后客户端一直没有开始的对战，只会让重发推迟几秒。
 
 ### 宠物
 
@@ -186,8 +209,8 @@ dotnet run --project scripts/LoginSceneRegression/LoginSceneRegression.csproj -c
 代码：`scripts/LoginSceneRegression/CustomConfigFilesRegression.cs`；它会重新加载全部游戏数据，所以最后运行。
 
 - 仓库里每个 `Config/Custom/*.json` 都列在 `CustomConfigFiles.Files` 中，表里每一项都随仓库发布（在 `Config/Custom`，`RogueMagicRoomGen.json` 在 `Config/`）或标为可选，因此复制这些文件的发布流程和加载器不会脱节。
-- 把仓库发布的运营文件复制到临时配置目录并改写 `QueryProductInfoConfig.json` 和 `GridFightRuntime.json` 后，游戏数据启动流程（`GameDataStartup.LoadAsync`）在没有原始资源树的情况下从该目录里的 `Resource.bin` 副本启动：改写后的值覆盖缓存里的副本，GridFight 运行参数和奖励规则挂到宝珠奖励配置上，并装入 `Banners.json` 和 `VideoKeysConfig.json`。
-- 原始资源启动后的一轮不再改动 `ResourceManager.LoadGameData` 已读过的卡池和视频密钥；重新加载视频密钥时会再读一次文件。
+- 把仓库发布的运营文件复制到临时配置目录并改写 `QueryProductInfoConfig.json` 和 `GridFightRuntime.json` 后，游戏数据启动流程（`GameDataStartup.LoadAsync`）在没有原始资源树的情况下从该目录里的 `Resource.bin` 副本启动：改写后的值覆盖缓存里的副本，GridFight 运行参数和奖励规则挂到宝珠奖励配置上，并装入 `RealityShow.json`、`DiceyDungeon.json`、`ActivityBangboo.json`、`Banners.json` 和 `VideoKeysConfig.json`。
+- 原始资源启动后的一轮读取 `ActivityBangboo.json`，但不再改动 `ResourceManager.LoadGameData` 已读过的卡池和视频密钥；重新加载视频密钥时会再读一次文件。
 
 ### 玩家状态与共享配置
 
@@ -210,6 +233,10 @@ dotnet run --project scripts/LoginSceneRegression/LoginSceneRegression.csproj -c
 - 新程序启动时自动补充上文的 Mission 列，符合条件的玩家在加载时恢复教学，无需更换资源缓存或清空账号。
 - 需要撤回自动恢复的任务状态时，停止服务，把程序与操作前的数据库备份一起恢复。只换回旧程序不会撤回已经保存的任务状态或奖励标记；恢复备份会撤回备份之后产生的进度，需要安排在部署窗口内。
 
+## 5.0 活动回放
+
+按[入口指南](../development/activity-access.zh-CN.md)核对登录排期、提前体验的等级条件、目标楼层和客户端组。回归通过内存 KCP 从活动请求进入摄影、音律、星芒、故事书、新闻、学剑、飞碟、匣中银河和挑战玩法。版本奖励覆盖每日重置、跨周累计、重复领取及回读。双倍掉落覆盖扫荡、胜负结算和剩余次数。关卡战斗结果由回归输入，客户端界面和操作仍需实测。
+
 ## 预期结果
 
 运行结束时输出 `Login/scene regression: <n> checks, 0 failures. Temporary artifacts: <路径>`，退出码为 0。
@@ -221,4 +248,4 @@ dotnet run --project scripts/LoginSceneRegression/LoginSceneRegression.csproj -c
 - 克里珀堡、收容舱段和试用主角相关的修复，更新服务端后重新登录重试即可，不需要清空存档。
 - 全服聊天的 Discord Webhook 在回归中不发出真实请求。
 - 差分宇宙的房间以清除场景内怪物的方式结算，不经过真实战斗。
-- 挑战和头像框的检查都只在服务端进行，不能替代客户端实机验证。
+- 挑战、头像框、ActivityBangboo 和 RealityShow 的检查都只在服务端进行，不能替代客户端实机验证。

@@ -2,11 +2,15 @@ using March7thHoney.Data;
 using March7thHoney.Data.Excel;
 using March7thHoney.Database;
 using March7thHoney.Database.DailyActive;
+using March7thHoney.Database.RogueTourn;
 using March7thHoney.Enums.Item;
 using March7thHoney.Enums.Mission;
 using March7thHoney.GameServer.Game.Battle;
 using March7thHoney.GameServer.Game.DailyActive;
+using March7thHoney.GameServer.Game.Mission.FinishType.Handler;
 using March7thHoney.GameServer.Game.Player;
+using March7thHoney.GameServer.Game.Rogue;
+using March7thHoney.GameServer.Game.RogueTourn;
 using March7thHoney.GameServer.Server;
 using March7thHoney.Internationalization;
 using March7thHoney.Proto;
@@ -88,6 +92,25 @@ Check("04:00 local starts the new day", DailyResetClock.DayKey(Utc(2026, 9, 23, 
 Check("reset hour 0 is plain local midnight", DailyResetClock.DayKey(Utc(2026, 9, 23, 16, 0), 8, 0) == 20260924);
 Check("month boundary rolls back correctly", DailyResetClock.DayKey(Utc(2026, 9, 30, 19, 0), 8, 4) == 20260930 &&
                                               DailyResetClock.DayKey(Utc(2026, 9, 30, 20, 0), 8, 4) == 20261001);
+// Daylight saving time: the offset in force at that moment, not the zone's standard one.
+var berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+Check("the offset follows daylight saving time",
+    ServerTimeProvider.GetUtcOffsetHours(berlin, DateTimeOffset.FromUnixTimeSeconds(Utc(2026, 7, 1, 12, 0))) == 2 &&
+    ServerTimeProvider.GetUtcOffsetHours(berlin, DateTimeOffset.FromUnixTimeSeconds(Utc(2026, 12, 1, 12, 0))) == 1);
+Check("the advertised offset is the one in force now", DailyResetClock.UtcOffsetHours ==
+    (int)TimeZoneInfo.Local.GetUtcOffset(DateTimeOffset.UtcNow).TotalHours);
+// Weekly window: Monday at the reset hour (2026-12-28 is a Monday).
+Check("the weekly reset is next Monday 04:00 in the given zone",
+    DailyResetClock.NextWeeklyReset(Utc(2026, 12, 26, 13, 0), 1, 4) == Utc(2026, 12, 28, 3, 0) &&
+    DailyResetClock.NextWeeklyReset(Utc(2026, 12, 28, 2, 59), 1, 4) == Utc(2026, 12, 28, 3, 0) &&
+    DailyResetClock.NextWeeklyReset(Utc(2026, 12, 28, 3, 0), 1, 4) == Utc(2027, 1, 4, 3, 0));
+long ExpectedWeekEnd() => DailyResetClock.NextWeeklyReset(Extensions.GetUnixSec(), DailyResetClock.UtcOffsetHours,
+    DailyResetClock.ResetHour);
+var cycle = RogueManager.BuildCycleScoreData();
+Check("the universe score week turns with the weekly reset",
+    cycle.EndTime == ExpectedWeekEnd() - 1 && cycle.StartTime == ExpectedWeekEnd() - 7 * 24 * 60 * 60);
+Check("the Divergent Universe weekly panel ends at the weekly reset",
+    RogueTournProtoBuilder.BuildWeekChallenge(new RogueTournData()).EndTime == ExpectedWeekEnd());
 config.ServerOption.DailyResetHour = 99;
 Check("out-of-range reset hour is clamped", DailyResetClock.ResetHour == 23);
 config.ServerOption.DailyResetHour = 4;
@@ -358,8 +381,100 @@ Check("finished daily missions are re-armed on rollover",
     story.MissionManager.Data.GetMainMissionStatus(offered[0]) == MissionPhaseEnum.None);
 Check("a new day offers a mission again", (await storyDaily.RollMissions(true, false)).Count == 1);
 
+// --- Weekly cake window --------------------------------------------------------------------------------------------
+var cake = player.TrainCakeCatchManager!;
+cake.Data.RefreshTime = 1;
+cake.EnsureDefaults();
+Check("an expired cake week is replaced by the current one", cake.Data.RefreshTime == ExpectedWeekEnd());
+
+// --- Trailblaze EXP per farming run ----------------------------------------------------------------------------------
+var farmer = await NewPlayer(70004); // at the level cap, so EXP accumulates without level-ups
+foreach (var (label, cocoonId, worldLevel, expected) in new[]
+         {
+             ("calyx", 1001, 4, 50), ("calyx without listed items", 1001, 6, 50),
+             ("Cavern of Corrosion", 1201, 6, 200), ("Echo of War", 1301, 6, 150)
+         })
+{
+    var cocoon = GameData.CocoonConfigData[cocoonId * 100 + worldLevel];
+    Check($"a won {label} pays {expected} Trailblaze EXP once",
+        await WinExp(farmer, cocoon.MappingInfoID, cocoonId, worldLevel, cocoon.StageIDList[0]) == expected);
+}
+
+var shadow = GameData.FarmElementConfigData.Values.OrderBy(row => row.ID).First();
+foreach (var worldLevel in new[] { 4, 6 })
+    Check($"a won Stagnant Shadow pays 150 Trailblaze EXP once at world level {worldLevel}",
+        await WinExp(farmer, shadow.MappingInfoID, 0, worldLevel, shadow.StageID) == 150);
+
+var golden = GameData.CocoonConfigData[1001 * 100 + 4];
+Check("three waves of a calyx pay three runs of Trailblaze EXP",
+    await WinExp(farmer, golden.MappingInfoID, 1001, 4, golden.StageIDList[0], 3) == 150);
+
+// --- Drops of world levels the table leaves empty --------------------------------------------------------------------
+foreach (var (label, cocoonId, worldLevel, source, waves) in new[]
+         {
+             ("Trace calyx", 1004, 3, 3, 1), ("Trace calyx", 1004, 6, 5, 1), ("Trace calyx", 1004, 6, 5, 3),
+             ("EXP calyx", 1001, 3, 3, 1), ("EXP calyx", 1001, 5, 4, 1), ("EXP calyx", 1001, 6, 4, 1),
+             ("credit calyx", 1003, 6, 4, 2), ("Stagnant Shadow", 0, 0, 2, 1), ("Stagnant Shadow", 0, 1, 2, 1),
+             ("Stagnant Shadow", 0, 3, 3, 1), ("Stagnant Shadow", 0, 6, 5, 1), ("Stagnant Shadow", 0, 6, 5, 3)
+         })
+{
+    var cocoon = GameData.CocoonConfigData.GetValueOrDefault(cocoonId * 100 + worldLevel);
+    var mappingId = cocoon?.MappingInfoID ?? shadow.MappingInfoID;
+    // Only amounts the row fixes can be compared; most rows roll their credits. The double-drop event repeats calyx materials.
+    var expected = GameData.MappingInfoData[mappingId * 10 + source].DropItemList
+        .Where(item => item.ItemID != 22 && item.ItemNum > 0).ToDictionary(item => item.ItemID, item => item.ItemNum);
+    long Owned(int id) => id == 2 ? farmer.Data.Scoin : farmer.InventoryManager!.GetRemovableCount(id);
+    var before = expected.Keys.ToDictionary(id => id, Owned);
+    await WinExp(farmer, mappingId, cocoonId, worldLevel, cocoon?.StageIDList[0] ?? shadow.StageID, waves);
+    Check($"{waves} won {label} run(s) at world level {worldLevel} pay the materials of level {source}",
+        expected.Count > 0 && expected.All(item => Owned(item.Key) - before[item.Key] is var gained &&
+                                                 (gained == (long)item.Value * waves || gained == 2L * item.Value * waves)));
+}
+
 // --- Persistence -----------------------------------------------------------------------------------------------------
 DatabaseHelper.Instance!.SaveUidData(player.Uid);
+// --- Task conditions and options -----------------------------------------------------------------------------
+var food = new ItemComposed(ItemSubTypeEnum.Food, ItemMainTypeEnum.Usable);
+var trace = new ItemComposed(ItemSubTypeEnum.TracePath, ItemMainTypeEnum.Material);
+Check("synthesizing food counts as a consumable, not as a material",
+    MissionHandlerItemCompose.Matches([502], food) && !MissionHandlerItemCompose.Matches([601], food));
+Check("synthesizing a Trace material counts as a material",
+    MissionHandlerItemCompose.Matches([601], trace) && !MissionHandlerItemCompose.Matches([502], trace));
+Check("only food counts for Use Consumables",
+    MissionHandlerUseItemWithType.Matches(502, new(ItemSubTypeEnum.Food)) &&
+    !MissionHandlerUseItemWithType.Matches(502, new(ItemSubTypeEnum.Book)));
+foreach (var id in new[] { 2100111, 2100112, 2100114, 2100123, 2100129, 2100142, 2100149 })
+    Check($"daily {id} has a registered finish type",
+        March7thHoney.GameServer.Game.Mission.MissionManager.FinishTypeHandlers.ContainsKey(
+            GameData.FinishWayData[GameData.QuestDataData[id].FinishWayID].FinishType));
+GameData.MonsterConfigData[999000001] = new MonsterConfigExcel { MonsterID = 999000001, StanceWeakList = ["Fire"] };
+var weakStage = new StageConfigExcel { MonsterList = [new() { Monster0 = 999000001 }] };
+Check("an attack with a listed element hits a weakness",
+    BattleManager.HitsWeakness("Fire", [weakStage]) && !BattleManager.HitsWeakness("Ice", [weakStage]));
+var training = config.ServerOption.DailyTraining;
+Check("daily training defaults are the official ones",
+    training is { QuestCount: 8, PointMultiplier: 1, RewardMultiplier: 1, ExcludedQuests.Count: 0 });
+var optionPlayer = await NewPlayer(930077);
+var optionDaily = optionPlayer.GetComponent<DailyActiveManager>();
+await optionDaily.ResetNow(false);
+var banned = optionDaily.QuestIds[0];
+training.QuestCount = 3;
+training.ExcludedQuests = [banned];
+var limited = await optionDaily.ResetNow(false);
+Check("QuestCount and ExcludedQuests shape the daily set", limited.Count == 3 && !limited.Contains(banned));
+training.PointMultiplier = 5;
+var pointsBefore = optionDaily.Point;
+await optionPlayer.InventoryManager!.AddItem(DailyActiveManager.DailyActivePointItemId, 100, false);
+Check("PointMultiplier scales the points a task pays", optionDaily.Point - pointsBefore == 500);
+training.QuestCount = 8;
+training.RequireMissions = true;
+Check("RequireMissions rolls nothing while missions are off", (await optionDaily.ResetNow(false)).Count == 0);
+optionPlayer.MissionManager!.Data.EnableMissionOverride = true;
+Check("RequireMissions rolls tasks once missions are on", (await optionDaily.ResetNow(false)).Count > 0);
+training.RequireMissions = false;
+training.PointMultiplier = 1;
+training.ExcludedQuests = [];
+
 Check("daily window is stored in its own table",
     DatabaseHelper.Instance.GetInstance<DailyActiveData>(player.Uid)?.QuestIds.Count == 8);
 
@@ -367,6 +482,29 @@ Console.WriteLine($"Scratch: {scratch}");
 Console.WriteLine($"Daily active regression checks: {checks}, failures: {failures.Count}");
 foreach (var failure in failures) Console.WriteLine($"  - {failure}");
 return failures.Count == 0 ? 0 : 1;
+
+static async Task<int> WinExp(PlayerInstance p, int mappingInfoId, int cocoonId, int worldLevel, int stageId,
+    int waves = 1)
+{
+    var battle = new BattleInstance(p, p.LineupManager!.GetCurLineup()!, [GameData.StageConfigData[stageId]])
+    {
+        CocoonId = cocoonId,
+        CocoonWave = waves,
+        StaminaCost = waves * (cocoonId == 0
+            ? GameData.FarmElementConfigData.Values.First(row => row.MappingInfoID == mappingInfoId).StaminaCost
+            : GameData.CocoonConfigData[cocoonId * 100 + worldLevel].StaminaCost),
+        WorldLevel = worldLevel,
+        MappingInfoId = mappingInfoId
+    };
+    p.BattleInstance = battle;
+    var before = p.Data.Exp;
+    await p.BattleManager!.EndBattle(new PVEBattleResultCsReq
+    {
+        BattleId = (uint)battle.BattleId, StageId = (uint)battle.StageId,
+        EndStatus = BattleEndStatus.BattleEndWin, Stt = new BattleStatistics()
+    });
+    return p.Data.Exp - before;
+}
 
 static CocoonConfigExcel CocoonRow(int id) =>
     GameData.CocoonConfigData.Values.First(row => row.ID == id);

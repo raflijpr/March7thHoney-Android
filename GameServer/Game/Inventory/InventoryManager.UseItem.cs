@@ -1,5 +1,8 @@
+using March7thHoney.Enums.Mission;
+using March7thHoney.GameServer.Game.Mission.FinishType.Handler;
 using March7thHoney.Data;
 using March7thHoney.Database.Inventory;
+using March7thHoney.Enums.Item;
 using March7thHoney.GameServer.Game.Scene;
 using March7thHoney.GameServer.Server.Packet.Send.Lineup;
 using March7thHoney.Proto;
@@ -15,6 +18,12 @@ public partial class InventoryManager
         GameData.ItemConfigData.TryGetValue(itemId, out var itemConfig);
         if (itemConfig == null) return (Retcode.RetItemNotExist, null);
         var dataId = itemConfig.ID;
+        // The beta lists gift 300061 but omits pool 130061. An absent pool cannot be redeemed for
+        // an empty result. Keep the sealed gift until the server can supply its actual contents.
+        if (itemConfig.UseMethod == ItemUseMethodEnum.RandomRewardGift &&
+            (!GameData.ItemUseDataData.TryGetValue(dataId, out var gift) || gift.UseParam.Count == 0 ||
+             !gift.UseParam.All(GameData.RewardDataData.ContainsKey)))
+            return (Retcode.RetFail, null);
 
         GameData.ItemUseBuffDataData.TryGetValue(dataId, out var useConfig);
         if (useConfig != null && baseAvatarId > 0 && Player.AvatarManager?.GetFormalAvatar(baseAvatarId) == null)
@@ -107,10 +116,15 @@ public partial class InventoryManager
                         await info.AddBuff(new SceneBuff(useConfig.MazeBuffID2, 1, info.AvatarInfo.AvatarId));
         }
 
+        // Every used item pays: five portions of Fuel restore five times its power.
         if (GameData.ItemUseDataData.TryGetValue(dataId, out var useData))
-            foreach (var rewardId in useData.UseParam)
-                resItemDatas.AddRange(await HandleReward(rewardId, true));
+            for (var i = 0; i < count; i++)
+                foreach (var rewardId in useData.UseParam)
+                    resItemDatas.AddRange(await HandleReward(rewardId, true));
 
+        if (Player.MissionManager != null)
+            await Player.MissionManager.HandleFinishType(MissionFinishTypeEnum.UseItemWithType,
+                new ItemUsed(itemConfig.ItemSubType));
         return (Retcode.RetSucc, resItemDatas);
     }
 }

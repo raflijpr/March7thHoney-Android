@@ -119,7 +119,7 @@ public sealed class ServerForegroundService : Service
                 return StartCommandResult.Sticky;
 
             default:
-                PromoteToForeground("Starting March7thHoney 4.8.51...");
+                PromoteToForeground("Starting March7thHoney...");
                 _ = StartServerAsync();
                 return StartCommandResult.Sticky;
         }
@@ -131,7 +131,7 @@ public sealed class ServerForegroundService : Service
         {
             UpdateNotification(Runtime.State == ServerRuntimeState.Running
                 ? $"Running · {Runtime.DispatchUrl}"
-                : "Starting March7thHoney 4.8.51...");
+                : "Starting March7thHoney...");
             return;
         }
 
@@ -183,7 +183,7 @@ public sealed class ServerForegroundService : Service
         switch (state)
         {
             case ServerRuntimeState.Starting:
-                UpdateNotification("Starting March7thHoney 4.8.51...");
+                UpdateNotification("Starting March7thHoney...");
                 break;
             case ServerRuntimeState.Running:
                 var suffix = Runtime.HasGameResources ? "Ready (UID 10001)" : "No Resource.bin (Web/Dispatch only)";
@@ -236,7 +236,7 @@ public sealed class ServerForegroundService : Service
             this, 1, stopIntent, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
 
         var builder = new Notification.Builder(this, ChannelId)
-            .SetContentTitle("March7thHoney 4.8.51 Localhost")
+            .SetContentTitle("March7thHoney Localhost")
             .SetContentText(contentText)
             .SetSmallIcon(Resource.Drawable.ic_stat_server)
             .SetOngoing(true)

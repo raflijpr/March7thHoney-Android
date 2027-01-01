@@ -3,6 +3,7 @@ using MemoryPack;
 using March7thHoney.Data.Avatar;
 using March7thHoney.Data.Challenge;
 using March7thHoney.Data.Excel;
+using March7thHoney.Enums.Mission;
 using March7thHoney.Internationalization;
 using March7thHoney.Util;
 
@@ -72,6 +73,50 @@ public static class ResourceCache
 
         GameData.ApplySnapshot(snapshot);
 
+        // Older 4.8.51 snapshots read the unknown MultiMessagePerformSectionFinish name as zero.
+        // MissionInfo_1054506.partial.json confirms this exact gate. The snapshot holds independent
+        // copies for the parent graph and the sub-mission lookup.
+        if (GameData.SubMissionInfoData.TryGetValue(105450606, out var chat) && chat.MainMissionId == 1054506)
+        {
+            static void RestoreChatGate(Config.SubMissionInfo? sub)
+            {
+                if (sub is { ID: 105450606, FinishType: MissionFinishTypeEnum.Unknown, Progress: 3 } &&
+                    sub.ParamIntList is [1506601, 1506701, 1506801])
+                    sub.FinishType = MissionFinishTypeEnum.MultiMessagePerformSectionFinish;
+            }
+
+            RestoreChatGate(chat.SubMissionInfo);
+            RestoreChatGate(chat.MainMissionInfo?.SubMissionList.Find(s => s.ID == 105450606));
+            RestoreChatGate(GameData.MainMissionData.GetValueOrDefault(1054506)?.MissionInfo.SubMissionList
+                .Find(s => s.ID == 105450606));
+        }
+
+        // Snapshots built before DiceCombatFinishPVEStage had a name read these gates as zero.
+        // MissionInfo_1054003.partial.json confirms the three steps and their stages.
+        if (GameData.SubMissionInfoData.TryGetValue(105400302, out var dice) && dice.MainMissionId == 1054003)
+        {
+            static void RestoreDiceGate(Config.SubMissionInfo? sub)
+            {
+                if (sub is { ID: 105400302 or 105400337 or 105400338, FinishType: MissionFinishTypeEnum.Unknown })
+                    sub.FinishType = MissionFinishTypeEnum.DiceCombatFinishPVEStage;
+            }
+
+            foreach (var id in new[] { 105400302, 105400337, 105400338 })
+            {
+                if (GameData.SubMissionInfoData.TryGetValue(id, out var data)) RestoreDiceGate(data.SubMissionInfo);
+                RestoreDiceGate(dice.MainMissionInfo?.SubMissionList.Find(s => s.ID == id));
+                RestoreDiceGate(GameData.MainMissionData.GetValueOrDefault(1054003)?.MissionInfo?.SubMissionList
+                    .Find(s => s.ID == id));
+            }
+        }
+
+        // Snapshots built before AppendAvatarToBattle was modelled leave Aeon Aha's row unflagged
+        // (AvatarGlobalBuffConfig.json has it set on this row only).
+        if (GameData.AvatarGlobalBuffConfigData.TryGetValue(151104, out var aha))
+            aha.AppendAvatarToBattle = true;
+
+        RestoreMonsterWeaknesses();
+
         // Loaded()/AfterAllDone() post-load hooks are skipped on the cache path, and the get-only
         // `ChallengeMonsters` dictionaries they populate can't round-trip through MemoryPack — re-derive
         // them here, otherwise endgame bosses fail to spawn: ChallengePeak normal mode, and the 3rd/tierce
@@ -85,6 +130,25 @@ public static class ResourceCache
         var valid = ValidateLoadedCache();
         if (valid) ResourceManager.ApplyResourceCompatibility(resourceVersion);
         return valid;
+    }
+
+    /// <summary>
+    ///     Snapshots built before MonsterConfigExcel.StanceWeakList existed carry no weaknesses; read them from the
+    ///     raw tables when those are available. Without either, the daily "attack a weakness" task cannot count.
+    /// </summary>
+    private static void RestoreMonsterWeaknesses()
+    {
+        if (GameData.MonsterConfigData.Values.Any(monster => monster.StanceWeakList is { Count: > 0 })) return;
+        foreach (var name in new[] { "MonsterConfig.json", "MonsterUniqueConfig.json" })
+        {
+            var path = Path.Combine(ConfigManager.Config.Path.ResourcePath, "ExcelOutput", name);
+            if (!File.Exists(path)) continue;
+            foreach (var row in Newtonsoft.Json.JsonConvert.DeserializeObject<List<MonsterConfigExcel>>(
+                         File.ReadAllText(path)) ?? [])
+                if (GameData.MonsterConfigData.TryGetValue(row.MonsterID, out var monster) &&
+                    monster.StanceWeakList is not { Count: > 0 })
+                    monster.StanceWeakList = row.StanceWeakList;
+        }
     }
 
     public static void ClearGameData()

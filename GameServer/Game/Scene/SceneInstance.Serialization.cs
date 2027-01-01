@@ -81,42 +81,55 @@ public partial class SceneInstance
 
     // The client does not apply the floor saved-value defaults from the resources by itself: a value that is not sent
     // is 0, and the level graph then takes the wrong branch.
-    private IEnumerable<(string Name, int DefaultValue)> ResolveFloorSavedValueDefaults()
+    private static IEnumerable<(string Name, int DefaultValue)> ResolveFloorSavedValueDefaults(FloorInfo? floorInfo,
+        int dimensionId)
     {
-        var dimension = FloorInfo?.DimensionList.Find(x => x.ID == ResolveDimensionId());
+        var dimension = floorInfo?.DimensionList.Find(x => x.ID == dimensionId);
         if (dimension != null)
             return dimension.SavedValues.Select(x => (x.Name, x.DefaultValue));
 
-        return (FloorInfo?.FloorSavedValue ?? []).Select(x => (x.Name, x.DefaultValue));
+        return (floorInfo?.FloorSavedValue ?? []).Select(x => (x.Name, x.DefaultValue));
     }
+
+    private static bool ExposesActivityEntries(MazePlaneExcel plane, int floorId) =>
+        plane.PlaneType is PlaneTypeEnum.Town or PlaneTypeEnum.Maze &&
+        GameData.ContentPackageConfigData.Values.Any(package =>
+            package.MainMissionIDList.Count > 0 && package.TouchesFloor(floorId));
 
     public Dictionary<string, int> BuildClientFloorSavedData()
     {
-        var result = new Dictionary<string, int>();
-        var persisted = Player.SceneData!.FloorSavedData.GetValueOrDefault(FloorId, []);
+        return BuildClientFloorSavedData(Player, Excel, FloorId, FloorInfo, ResolveDimensionId());
+    }
 
-        foreach (var (name, defaultValue) in ResolveFloorSavedValueDefaults())
+    // Also used for the map of a floor the player is not on: without the same defaults a group gated by a saved
+    // value (the Pure Fiction entrance, 10202001 group 170) is missing there and the client cannot select its icon.
+    public static Dictionary<string, int> BuildClientFloorSavedData(PlayerInstance player, MazePlaneExcel plane,
+        int floorId, FloorInfo? floorInfo, int dimensionId)
+    {
+        var result = new Dictionary<string, int>();
+        var persisted = player.SceneData!.FloorSavedData.GetValueOrDefault(floorId, []);
+
+        foreach (var (name, defaultValue) in ResolveFloorSavedValueDefaults(floorInfo, dimensionId))
             if (!string.IsNullOrEmpty(name))
                 result[name] = defaultValue;
 
         // Preserve the floor-wide activity-entry compatibility defaults. Platform-only stage
         // captures are excluded at prop creation, not by disabling ordinary floor content.
-        var exposeActivityEntries = Excel.PlaneType is PlaneTypeEnum.Town or PlaneTypeEnum.Maze &&
-                                    GameData.ContentPackageConfigData.Values.Any(package =>
-                                        package.MainMissionIDList.Count > 0 && package.TouchesFloor(FloorId));
+        var exposeActivityEntries = ExposesActivityEntries(plane, floorId);
         // With missions enabled the main-mission scene/world state belongs to the story's SetFloorSavedValue
         // actions: official 20001001 ships SceneStateByMainMission 0, and forcing 1 made the client (and the
         // server group gate) create the floor's mission-gated groups early.
-        var missionEnabled = Player.MissionEnabled;
+        var missionEnabled = player.MissionEnabled;
         if (exposeActivityEntries)
-            foreach (var value in FloorInfo?.FloorSavedValue ?? [])
+            foreach (var value in floorInfo?.FloorSavedValue ?? [])
                 if (value.DefaultValue == 0 && !value.Name.Contains("_IsHidden") && !persisted.ContainsKey(value.Name)
-                    && !(missionEnabled && IsMainMissionStateValue(FloorId, value.Name)))
+                    && !(missionEnabled && IsMainMissionStateValue(floorId, value.Name)))
                     result[value.Name] = 1;
 
         foreach (var (key, value) in persisted)
             result[key] = value;
 
+        if (floorInfo != null) player.MissionManager?.ApplyActivityEntranceValues(floorInfo, result);
         return result;
     }
 
@@ -135,7 +148,8 @@ public partial class SceneInstance
     // Initial snapshots and LOADED notifications must describe the same complete group.
     public SceneEntityGroupInfo BuildEntityGroupInfo(int groupId)
     {
-        var group = new SceneEntityGroupInfo { GroupId = (uint)groupId, State = 1 };
+        SyncCarriers();
+        var group = new SceneEntityGroupInfo { GroupId = (uint)groupId, State = GetGroupState(groupId) };
         var properties = FloorInfo?.Groups.GetValueOrDefault(groupId)?.GroupPropertyMap;
         var saved = Player.SceneData!.GroupPropertyData.GetValueOrDefault(FloorId, [])
             .GetValueOrDefault(groupId, []);
@@ -173,8 +187,10 @@ public partial class SceneInstance
             DimensionId = (uint)ResolveDimensionId(),
             GameStoryLineId = (uint)(Player.StoryLineManager?.StoryLineData.CurStoryLineId ?? 0),
             // 4.2.0 client expects SceneInfo.SceneIdentifier to be present during scene sync.
+            ContentId = Player.ActivityManager?.CurrentContentId ?? 0,
             SceneIdentifier = new SceneIdentifier
             {
+                ContentId = Player.ActivityManager?.CurrentContentId ?? 0,
                 FloorId = (uint)FloorId,
                 GameStoryLineId = (uint)(Player.StoryLineManager?.StoryLineData.CurStoryLineId ?? 0)
             }
@@ -249,6 +265,8 @@ public partial class SceneInstance
         // A Divergent Universe room publishes the run's drafted blessings plus the avatar-global maze buffs.
         if (GameModeType == GameModeTypeEnum.TournRogue && Player.RogueTournManager?.RunInstance is { } tournRun)
             sceneInfo.SceneBuffInfoList.AddRange(RogueTourn.RogueTournProtoBuilder.BuildSceneBuffs(tournRun, Player));
+        if (GameModeType == GameModeTypeEnum.RelicRogue && Player.RogueTournManager?.ArchivedRun is { } archive)
+            sceneInfo.SceneBuffInfoList.AddRange(RogueTourn.RogueTournProtoBuilder.BuildSceneBuffs(archive, Player));
 
         return sceneInfo;
     }

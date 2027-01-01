@@ -9,6 +9,7 @@ using March7thHoney.Database.Migrations;
 using March7thHoney.Database.Quests;
 using March7thHoney.Enums;
 using March7thHoney.GameServer.Command;
+using March7thHoney.GameServer.Game.LuaMod;
 using March7thHoney.GameServer.Server;
 using March7thHoney.GameServer.Server.Packet;
 using March7thHoney.Internationalization;
@@ -231,6 +232,9 @@ public sealed class March7thServerRuntime
             {
                 HasGameResources = _gameDataLoaded;
             }
+
+            if (ConfigManager.Config.ServerOption.ServerConfig.RunGateway && HasGameResources)
+                await LuaModEngine.ReloadAsync();
 
             if (!_coreInitialized)
             {
