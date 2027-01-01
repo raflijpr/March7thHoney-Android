@@ -77,6 +77,8 @@ public sealed class MainActivity : Activity
     private TextView _overlayPermStatusText = null!;
     private EditText _floatingUrlInput = null!;
     private Button _floatingToggleButton = null!;
+    private TextView _floatingButtonSizeLabel = null!;
+    private Button[] _floatingSizeButtons = null!;
 
     // Console tab controls
     private ScrollView _logScrollView = null!;
@@ -504,6 +506,41 @@ public sealed class MainActivity : Activity
         quickRow.AddView(playerFloatBtn, qLp2);
         quickRow.AddView(adminFloatBtn, qLp3);
         floatingCard.AddView(quickRow);
+
+        // Button size setting row
+        var btnSizeRow = new LinearLayout(this)
+        {
+            Orientation = Orientation.Horizontal,
+            LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        };
+        var btnSizeRowLp = (LinearLayout.LayoutParams)btnSizeRow.LayoutParameters!;
+        btnSizeRowLp.TopMargin = Dp(10);
+        btnSizeRow.SetGravity(GravityFlags.CenterVertical);
+
+        _floatingButtonSizeLabel = new TextView(this)
+        {
+            Text = "Button Size",
+            TextSize = 12f
+        };
+        _floatingButtonSizeLabel.SetTextColor(TextSecondary);
+        btnSizeRow.AddView(_floatingButtonSizeLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f));
+
+        var sizeShortLabels = new[] { "S", "M", "L", "XL" };
+        _floatingSizeButtons = new Button[sizeShortLabels.Length];
+        for (var i = 0; i < sizeShortLabels.Length; i++)
+        {
+            var presetIndex = i;
+            var sizeBtn = MakeSmallButton(sizeShortLabels[i]);
+            sizeBtn.SetPadding(0, 0, 0, 0);
+            sizeBtn.SetMinimumWidth(0);
+            sizeBtn.SetMinimumHeight(0);
+            sizeBtn.Click += (_, _) => OnFloatingButtonSizeClicked(presetIndex);
+            _floatingSizeButtons[i] = sizeBtn;
+            var sLp = new LinearLayout.LayoutParams(Dp(40), Dp(34));
+            if (i < sizeShortLabels.Length - 1) sLp.RightMargin = Dp(5);
+            btnSizeRow.AddView(sizeBtn, sLp);
+        }
+        floatingCard.AddView(btnSizeRow);
         body.AddView(floatingCard);
 
         // Client guide card
@@ -1401,6 +1438,41 @@ public sealed class MainActivity : Activity
             _floatingToggleButton.Text = hasPerm ? "Launch Floating Browser" : "Grant Permission & Launch";
             _floatingToggleButton.Background = MakeRoundedDrawable(AccentCyan, AccentCyan, 12);
             _floatingToggleButton.SetTextColor(Color.ParseColor("#081018"));
+        }
+
+        RefreshFloatingButtonSizeButtons();
+    }
+
+    private void OnFloatingButtonSizeClicked(int preset)
+    {
+        FloatingBrowserBookmarks.SetButtonSizePreset(this, preset);
+        RefreshFloatingButtonSizeButtons();
+
+        if (FloatingBrowserService.IsRunning)
+        {
+            var intent = new Intent(this, typeof(FloatingBrowserService));
+            intent.SetAction(FloatingBrowserService.ActionRefreshStyle);
+            StartService(intent);
+        }
+
+        var spec = FloatingBrowserBookmarks.GetButtonSizeSpec(preset);
+        Toast.MakeText(this, $"Floating button size: {spec.FullLabel} ({spec.IconDp}dp)", ToastLength.Short)?.Show();
+    }
+
+    private void RefreshFloatingButtonSizeButtons()
+    {
+        var activePreset = FloatingBrowserBookmarks.GetButtonSizePreset(this);
+        var spec = FloatingBrowserBookmarks.GetButtonSizeSpec(activePreset);
+        _floatingButtonSizeLabel.Text = $"Button Size ({spec.FullLabel} · {spec.IconDp}dp)";
+
+        for (var i = 0; i < _floatingSizeButtons.Length; i++)
+        {
+            var active = i == activePreset;
+            var btn = _floatingSizeButtons[i];
+            btn.Background = active
+                ? MakeRoundedDrawable(AccentCyan, AccentCyan, 10)
+                : MakeRoundedDrawable(SurfaceAltColor, BorderColor, 10);
+            btn.SetTextColor(active ? Color.ParseColor("#081018") : TextPrimary);
         }
     }
 

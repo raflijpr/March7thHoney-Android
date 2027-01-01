@@ -26,7 +26,14 @@ public static class FloatingBrowserBookmarks
     private const string KeyOpacity = "overlay_opacity";
     private const string KeyWindowWidth = "window_width_px";
     private const string KeyWindowHeight = "window_height_px";
+    private const string KeyButtonSize = "button_size_preset";
     private const int MaxCustomBookmarks = 20;
+
+    public const int ButtonSizeSmall = 0;
+    public const int ButtonSizeMedium = 1;
+    public const int ButtonSizeLarge = 2;
+    public const int ButtonSizeExtraLarge = 3;
+    public const int DefaultButtonSizePreset = ButtonSizeMedium;
 
     private static readonly string[] KnownImportHosts =
     [
@@ -176,6 +183,29 @@ public static class FloatingBrowserBookmarks
             ?.PutInt(KeyWindowHeight, heightPx)
             ?.Apply();
     }
+
+    public static int GetButtonSizePreset(Context context)
+    {
+        var prefs = context.GetSharedPreferences(PrefsName, FileCreationMode.Private);
+        var preset = prefs?.GetInt(KeyButtonSize, DefaultButtonSizePreset) ?? DefaultButtonSizePreset;
+        return Math.Clamp(preset, ButtonSizeSmall, ButtonSizeExtraLarge);
+    }
+
+    public static void SetButtonSizePreset(Context context, int preset)
+    {
+        var clamped = Math.Clamp(preset, ButtonSizeSmall, ButtonSizeExtraLarge);
+        var prefs = context.GetSharedPreferences(PrefsName, FileCreationMode.Private);
+        prefs?.Edit()?.PutInt(KeyButtonSize, clamped)?.Apply();
+    }
+
+    public static (string ShortLabel, string FullLabel, int IconDp, int BubbleDp, int DotDp, float IconTextSp, float PillTextSp, int PillPadXDp, int PillPadYDp) GetButtonSizeSpec(int preset) =>
+        Math.Clamp(preset, ButtonSizeSmall, ButtonSizeExtraLarge) switch
+        {
+            ButtonSizeSmall => ("S", "Small", 24, 46, 9, 11f, 9.5f, 9, 4),
+            ButtonSizeLarge => ("L", "Large", 34, 66, 12, 14f, 11.5f, 14, 6),
+            ButtonSizeExtraLarge => ("XL", "XL", 40, 76, 14, 15.5f, 12.5f, 16, 7),
+            _ => ("M", "Medium", 28, 56, 10, 12.5f, 10.5f, 12, 5)
+        };
 
     /// <summary>
     ///     Validates and normalizes user-entered URLs. Only http:// and https:// schemes are permitted.
