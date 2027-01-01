@@ -57,10 +57,39 @@ public static class AssetBootstrapper
     }
 
     private const int MaxConfigBytes = 2 * 1024 * 1024;
+    private const int MaxEditableTextBytes = 1024 * 1024;
+
+    public static string GetConfigDirectory(string workDir) => Path.Combine(workDir, "Config");
 
     public static string GetConfigFilePath(string workDir) => Path.Combine(workDir, "Config.json");
 
     public static string GetResourceBinPath(string workDir) => Path.Combine(workDir, "Config", "Resource.bin");
+
+    public static (bool Exists, int FolderCount, int FileCount) GetConfigFolderSummary(string workDir)
+    {
+        var dir = GetConfigDirectory(workDir);
+        if (!Directory.Exists(dir))
+            return (false, 0, 0);
+
+        try
+        {
+            var folders = Directory.GetDirectories(dir).Length;
+            var files = Directory.GetFiles(dir).Length;
+            return (true, folders, files);
+        }
+        catch
+        {
+            return (true, 0, 0);
+        }
+    }
+
+    public static bool IsPathInsideDirectory(string baseDir, string candidatePath)
+    {
+        var fullBase = Path.GetFullPath(baseDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var fullCandidate = Path.GetFullPath(candidatePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return string.Equals(fullCandidate, fullBase, StringComparison.Ordinal) ||
+               fullCandidate.StartsWith(fullBase + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
 
     public static (bool Exists, long SizeBytes) GetConfigFileInfo(string workDir)
     {
@@ -152,6 +181,161 @@ public static class AssetBootstrapper
         await output.WriteAsync(bytes, cancellationToken);
         await output.FlushAsync(cancellationToken);
         return bytes.Length;
+    }
+
+    public static bool IsEditableTextFile(string filePath)
+    {
+        var ext = Path.GetExtension(filePath);
+        return ext.Equals(".json", StringComparison.OrdinalIgnoreCase)
+               || ext.Equals(".lua", StringComparison.OrdinalIgnoreCase)
+               || ext.Equals(".txt", StringComparison.OrdinalIgnoreCase)
+               || ext.Equals(".cfg", StringComparison.OrdinalIgnoreCase)
+               || ext.Equals(".ini", StringComparison.OrdinalIgnoreCase)
+               || ext.Equals(".xml", StringComparison.OrdinalIgnoreCase)
+               || ext.Equals(".md", StringComparison.OrdinalIgnoreCase)
+               || ext.Equals(".log", StringComparison.OrdinalIgnoreCase)
+               || ext.Equals(".yaml", StringComparison.OrdinalIgnoreCase)
+               || ext.Equals(".yml", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string ReadEditableTextFile(string workDir, string filePath)
+    {
+        if (!IsPathInsideDirectory(workDir, filePath))
+            throw new InvalidOperationException("Access outside the app workspace is not allowed.");
+        var info = new FileInfo(filePath);
+        if (!info.Exists)
+            throw new FileNotFoundException("File not found.", filePath);
+        if (info.Length > MaxEditableTextBytes)
+            throw new InvalidDataException($"File is too large to edit in-app (max {MaxEditableTextBytes / 1024} KB).");
+        return File.ReadAllText(filePath);
+    }
+
+    public static long SaveEditableTextFile(string workDir, string filePath, string content)
+    {
+        if (!IsPathInsideDirectory(workDir, filePath))
+            throw new InvalidOperationException("Access outside the app workspace is not allowed.");
+
+        if (string.Equals(Path.GetFullPath(filePath), Path.GetFullPath(GetConfigFilePath(workDir)), StringComparison.OrdinalIgnoreCase))
+            return SaveValidatedConfigJson(workDir, content);
+
+        var bytes = System.Text.Encoding.UTF8.GetBytes(content ?? string.Empty);
+        if (bytes.Length > MaxEditableTextBytes)
+            throw new InvalidDataException($"File is too large to save in-app (max {MaxEditableTextBytes / 1024} KB).");
+
+        var parent = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrEmpty(parent))
+            Directory.CreateDirectory(parent);
+
+        var tmp = $"{filePath}.tmp.{Guid.NewGuid():N}";
+        try
+        {
+            File.WriteAllBytes(tmp, bytes);
+            File.Move(tmp, filePath, overwrite: true);
+            return bytes.Length;
+        }
+        finally
+        {
+            if (File.Exists(tmp))
+            {
+                try { File.Delete(tmp); }
+                catch { /* ignore temp cleanup failure */ }
+            }
+        }
+    }
+
+    public static async Task<(string FileName, string TargetPath, long SizeBytes)> ImportFileToFolderAsync(
+        Context context,
+        Android.Net.Uri uri,
+        string workDir,
+        string targetFolder,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsPathInsideDirectory(workDir, targetFolder))
+            throw new InvalidOperationException("Cannot import outside the app workspace.");
+
+        Directory.CreateDirectory(targetFolder);
+        var fileName = ResolveSafeDisplayName(context, uri);
+        var targetPath = Path.Combine(targetFolder, fileName);
+
+        if (string.Equals(Path.GetFullPath(targetPath), Path.GetFullPath(GetConfigFilePath(workDir)), StringComparison.OrdinalIgnoreCase))
+        {
+            var cfgBytes = await ImportConfigJsonAsync(context, uri, workDir, cancellationToken);
+            return ("Config.json", targetPath, cfgBytes);
+        }
+
+        if (string.Equals(Path.GetFullPath(targetPath), Path.GetFullPath(GetResourceBinPath(workDir)), StringComparison.OrdinalIgnoreCase))
+        {
+            var resBytes = await ImportResourceBinAsync(context, uri, workDir, null, cancellationToken);
+            return ("Resource.bin", targetPath, resBytes);
+        }
+
+        var tmpPath = $"{targetPath}.tmp.{Guid.NewGuid():N}";
+        long totalBytes = 0;
+        try
+        {
+            await using var input = context.ContentResolver?.OpenInputStream(uri)
+                ?? throw new InvalidOperationException("Unable to open selected file stream.");
+            await using (var output = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 256 * 1024, useAsync: true))
+            {
+                var buffer = new byte[256 * 1024];
+                int read;
+                while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
+                {
+                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    totalBytes += read;
+                }
+                await output.FlushAsync(cancellationToken);
+            }
+
+            File.Move(tmpPath, targetPath, overwrite: true);
+            return (fileName, targetPath, totalBytes);
+        }
+        finally
+        {
+            if (File.Exists(tmpPath))
+            {
+                try { File.Delete(tmpPath); }
+                catch { /* ignore temp cleanup failure */ }
+            }
+        }
+    }
+
+    private static string ResolveSafeDisplayName(Context context, Android.Net.Uri uri)
+    {
+        string? rawName = null;
+        try
+        {
+            // Query the raw "_display_name" column (OpenableColumns.DISPLAY_NAME) to avoid binding mismatches.
+            using var cursor = context.ContentResolver?.Query(uri, ["_display_name"], null, null, null);
+            if (cursor != null && cursor.MoveToFirst())
+            {
+                var idx = cursor.GetColumnIndex("_display_name");
+                if (idx >= 0)
+                    rawName = cursor.GetString(idx);
+            }
+        }
+        catch
+        {
+            // Fall back to the URI path segment below.
+        }
+
+        if (string.IsNullOrWhiteSpace(rawName))
+            rawName = uri.LastPathSegment;
+
+        var name = Path.GetFileName((rawName ?? string.Empty).Replace('\\', '/')).Trim();
+        if (string.IsNullOrWhiteSpace(name) || name is "." or "..")
+            throw new InvalidDataException("Could not determine a valid file name for the selected file.");
+
+        var invalid = Path.GetInvalidFileNameChars();
+        var cleaned = new char[name.Length];
+        for (var i = 0; i < name.Length; i++)
+            cleaned[i] = Array.IndexOf(invalid, name[i]) >= 0 ? '_' : name[i];
+
+        var safe = new string(cleaned).Trim();
+        if (string.IsNullOrWhiteSpace(safe) || safe is "." or "..")
+            throw new InvalidDataException("Selected file name is not valid.");
+
+        return safe;
     }
 
     public static void SaveConfig(string workDir, ConfigContainer config)

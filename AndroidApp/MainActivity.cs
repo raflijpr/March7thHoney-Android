@@ -28,6 +28,7 @@ public sealed class MainActivity : Activity
     private const int RequestOverlayPermission = 7003;
     private const int RequestImportConfig = 7004;
     private const int RequestExportConfig = 7005;
+    private const int RequestImportIntoFolder = 7006;
 
     private static readonly Color BgColor = Color.ParseColor("#0F1219");
     private static readonly Color SurfaceColor = Color.ParseColor("#181C27");
@@ -47,6 +48,8 @@ public sealed class MainActivity : Activity
     private int _activeTab;
     private string _currentWebPath = "/player/index.html";
     private string? _pendingFloatingUrl;
+    private string? _pendingImportFolder;
+    private Action? _onFolderImported;
 
     // Header
     private TextView _statusBadge = null!;
@@ -388,15 +391,15 @@ public sealed class MainActivity : Activity
         resCard.AddView(resBtnRow);
         body.AddView(resCard);
 
-        // App config file card
-        var cfgCard = CreateCard("Config File (Config.json)");
+        // Config folder card
+        var cfgCard = CreateCard("Config Folder");
         _configStatusText = new TextView(this) { Text = "Checking...", TextSize = 13f };
         _configStatusText.SetTextColor(TextSecondary);
         var cfgStatusLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
         cfgStatusLp.BottomMargin = Dp(4);
         cfgCard.AddView(_configStatusText, cfgStatusLp);
 
-        _configPathText = new TextView(this) { Text = "Config.json", TextSize = 11f };
+        _configPathText = new TextView(this) { Text = "March7thHoney/Config", TextSize = 11f };
         _configPathText.SetTextColor(TextSecondary);
         _configPathText.SetTypeface(Typeface.Monospace, TypefaceStyle.Normal);
         var cfgPathLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
@@ -409,12 +412,12 @@ public sealed class MainActivity : Activity
             LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         };
         var openFolderBtn = MakeActionButton("Open Folder", AccentCyan, Color.ParseColor("#081018"));
-        openFolderBtn.Click += (_, _) => OpenConfigFolder();
+        openFolderBtn.Click += (_, _) => _ = OpenConfigFolderBrowserAsync();
         var openFolderLp = new LinearLayout.LayoutParams(0, Dp(44), 1f) { RightMargin = Dp(8) };
         cfgPrimaryRow.AddView(openFolderBtn, openFolderLp);
 
-        _importConfigButton = MakeActionButton("Import Config", SurfaceAltColor, TextPrimary, BorderColor);
-        _importConfigButton.Click += (_, _) => LaunchConfigPicker();
+        _importConfigButton = MakeActionButton("Import File", SurfaceAltColor, TextPrimary, BorderColor);
+        _importConfigButton.Click += (_, _) => LaunchFolderImportPicker(null);
         cfgPrimaryRow.AddView(_importConfigButton, new LinearLayout.LayoutParams(0, Dp(44), 1f));
         var cfgPrimaryLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
         cfgPrimaryLp.BottomMargin = Dp(8);
@@ -425,15 +428,15 @@ public sealed class MainActivity : Activity
             Orientation = Orientation.Horizontal,
             LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         };
-        var editJsonBtn = MakeSmallButton("Edit JSON");
-        editJsonBtn.Click += (_, _) => _ = OpenConfigEditorAsync();
-        var exportCfgBtn = MakeSmallButton("Export");
-        exportCfgBtn.Click += (_, _) => LaunchConfigExportPicker();
+        var configJsonBtn = MakeSmallButton("Config.json");
+        configJsonBtn.Click += (_, _) => _ = OpenConfigEditorAsync();
+        var filesAppBtn = MakeSmallButton("Files App");
+        filesAppBtn.Click += (_, _) => OpenConfigFolderExternal();
         var copyCfgPathBtn = MakeSmallButton("Copy Path");
-        copyCfgPathBtn.Click += (_, _) => CopyConfigPath();
+        copyCfgPathBtn.Click += (_, _) => CopyConfigFolderPath();
 
-        cfgQuickRow.AddView(editJsonBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f) { RightMargin = Dp(6) });
-        cfgQuickRow.AddView(exportCfgBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f) { RightMargin = Dp(6) });
+        cfgQuickRow.AddView(configJsonBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f) { RightMargin = Dp(6) });
+        cfgQuickRow.AddView(filesAppBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f) { RightMargin = Dp(6) });
         cfgQuickRow.AddView(copyCfgPathBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f));
         cfgCard.AddView(cfgQuickRow);
         body.AddView(cfgCard);
@@ -761,6 +764,8 @@ public sealed class MainActivity : Activity
             _ = ImportSelectedConfigAsync(data.Data);
         else if (requestCode == RequestExportConfig && resultCode == Result.Ok && data?.Data != null)
             _ = ExportSelectedConfigAsync(data.Data);
+        else if (requestCode == RequestImportIntoFolder && resultCode == Result.Ok && data?.Data != null)
+            _ = ImportSelectedFileToFolderAsync(data.Data, _pendingImportFolder);
         else if (requestCode == RequestOverlayPermission)
         {
             RefreshFloatingBrowserCard();
@@ -771,15 +776,16 @@ public sealed class MainActivity : Activity
         }
     }
 
-    private void LaunchConfigPicker()
+    private void LaunchFolderImportPicker(string? targetFolder)
     {
         if (_importingConfig) return;
+        _pendingImportFolder = targetFolder;
         var intent = new Intent(Intent.ActionOpenDocument);
         intent.AddCategory(Intent.CategoryOpenable);
-        // Leave MIME type open because some OEM file managers do not label .json as application/json.
+        // Leave MIME type open because OEM file managers misclassify .json, .lua, and .bin files.
         intent.SetType("*/*");
         intent.AddFlags(ActivityFlags.GrantReadUriPermission);
-        StartActivityForResult(intent, RequestImportConfig);
+        StartActivityForResult(intent, RequestImportIntoFolder);
     }
 
     private void LaunchConfigExportPicker()
@@ -791,27 +797,35 @@ public sealed class MainActivity : Activity
         StartActivityForResult(intent, RequestExportConfig);
     }
 
-    private void CopyConfigPath()
+    private void CopyConfigFolderPath()
     {
         if (string.IsNullOrEmpty(_workDir))
         {
             Toast.MakeText(this, "Workspace is still initializing.", ToastLength.Short)?.Show();
             return;
         }
-        CopyToClipboard("Config.json path", AssetBootstrapper.GetConfigFilePath(_workDir));
+        CopyToClipboard("Config folder path", AssetBootstrapper.GetConfigDirectory(_workDir));
     }
 
-    private void OpenConfigFolder()
+    private void OpenConfigFolderExternal(string? folderPath = null)
     {
         if (string.IsNullOrEmpty(_workDir))
         {
             Toast.MakeText(this, "Workspace is still initializing.", ToastLength.Short)?.Show();
             return;
         }
+
+        var targetDir = string.IsNullOrWhiteSpace(folderPath)
+            ? AssetBootstrapper.GetConfigDirectory(_workDir)
+            : folderPath;
+        Directory.CreateDirectory(targetDir);
+
+        var rel = Path.GetRelativePath(_workDir, targetDir).Replace('\\', '/');
+        var subPath = rel == "." ? string.Empty : $"/{rel.Trim('/')}";
 
         try
         {
-            var docId = $"primary:Android/data/{PackageName}/files/March7thHoney";
+            var docId = $"primary:Android/data/{PackageName}/files/March7thHoney{subPath}";
             var folderUri = Android.Provider.DocumentsContract.BuildDocumentUri("com.android.externalstorage.documents", docId);
             if (folderUri != null)
             {
@@ -827,8 +841,227 @@ public sealed class MainActivity : Activity
             // Android 11+ scoped storage blocks direct external browsing of Android/data on many devices.
         }
 
-        CopyToClipboard("Config folder path", _workDir);
+        CopyToClipboard("Config folder path", targetDir);
         Toast.MakeText(this, "Cannot open Android/data directly on this device. Folder path copied.", ToastLength.Long)?.Show();
+    }
+
+    private async Task OpenConfigFolderBrowserAsync()
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(_workDir))
+                _workDir = await AssetBootstrapper.EnsureConfigExtractedAsync(this);
+
+            var configDir = AssetBootstrapper.GetConfigDirectory(_workDir);
+            Directory.CreateDirectory(configDir);
+            RunOnUiThread(() => ShowConfigFolderDialog(_workDir, configDir));
+        }
+        catch (Exception ex)
+        {
+            RunOnUiThread(() => Toast.MakeText(this, $"Failed to open Config folder: {ex.Message}", ToastLength.Long)?.Show());
+        }
+    }
+
+    private void ShowConfigFolderDialog(string rootDir, string initialFolder)
+    {
+        var currentFolder = initialFolder;
+
+        var container = new LinearLayout(this)
+        {
+            Orientation = Orientation.Vertical,
+            LayoutParameters = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        };
+        container.SetBackgroundColor(SurfaceColor);
+        container.SetPadding(Dp(16), Dp(14), Dp(16), Dp(14));
+
+        var heading = new TextView(this)
+        {
+            Text = "Config Folder",
+            TextSize = 16f
+        };
+        heading.SetTextColor(AccentCyan);
+        heading.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
+        container.AddView(heading);
+
+        var pathLabel = new TextView(this) { TextSize = 11f };
+        pathLabel.SetTextColor(TextSecondary);
+        pathLabel.SetTypeface(Typeface.Monospace, TypefaceStyle.Normal);
+        var pathLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        pathLp.TopMargin = Dp(2);
+        pathLp.BottomMargin = Dp(10);
+        container.AddView(pathLabel, pathLp);
+
+        var actionRow = new LinearLayout(this)
+        {
+            Orientation = Orientation.Horizontal,
+            LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        };
+        var upBtn = MakeSmallButton("Up");
+        var importHereBtn = MakeSmallButton("Import Here");
+        var filesBtn = MakeSmallButton("Files App");
+        actionRow.AddView(upBtn, new LinearLayout.LayoutParams(0, Dp(36), 0.8f) { RightMargin = Dp(6) });
+        actionRow.AddView(importHereBtn, new LinearLayout.LayoutParams(0, Dp(36), 1.2f) { RightMargin = Dp(6) });
+        actionRow.AddView(filesBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f));
+        var actionLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        actionLp.BottomMargin = Dp(8);
+        container.AddView(actionRow, actionLp);
+
+        var listScroll = new ScrollView(this);
+        listScroll.Background = MakeRoundedDrawable(BgColor, BorderColor, 10);
+        listScroll.SetPadding(Dp(8), Dp(8), Dp(8), Dp(8));
+
+        var listLayout = new LinearLayout(this)
+        {
+            Orientation = Orientation.Vertical,
+            LayoutParameters = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        };
+        listScroll.AddView(listLayout);
+        var scrollLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(320));
+        scrollLp.BottomMargin = Dp(10);
+        container.AddView(listScroll, scrollLp);
+
+        var footerRow = new LinearLayout(this)
+        {
+            Orientation = Orientation.Horizontal,
+            LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        };
+        var copyBtn = MakeSmallButton("Copy Path");
+        var closeBtn = MakeActionButton("Close", SurfaceAltColor, TextPrimary, BorderColor);
+        footerRow.AddView(copyBtn, new LinearLayout.LayoutParams(0, Dp(40), 1f) { RightMargin = Dp(8) });
+        footerRow.AddView(closeBtn, new LinearLayout.LayoutParams(0, Dp(40), 1f));
+        container.AddView(footerRow);
+
+        void RenderFolder()
+        {
+            pathLabel.Text = currentFolder;
+            var atRoot = string.Equals(
+                Path.GetFullPath(currentFolder).TrimEnd(Path.DirectorySeparatorChar),
+                Path.GetFullPath(rootDir).TrimEnd(Path.DirectorySeparatorChar),
+                StringComparison.Ordinal);
+            upBtn.Enabled = !atRoot;
+            listLayout.RemoveAllViews();
+
+            string[] dirs;
+            string[] files;
+            try
+            {
+                dirs = Directory.GetDirectories(currentFolder).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).ToArray();
+                files = Directory.GetFiles(currentFolder).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).ToArray();
+            }
+            catch (Exception ex)
+            {
+                var errView = new TextView(this) { Text = $"Error reading folder: {ex.Message}", TextSize = 12f };
+                errView.SetTextColor(AccentPink);
+                errView.SetPadding(Dp(8), Dp(8), Dp(8), Dp(8));
+                listLayout.AddView(errView);
+                return;
+            }
+
+            if (dirs.Length == 0 && files.Length == 0)
+            {
+                var emptyView = new TextView(this) { Text = "Folder is empty.", TextSize = 12f };
+                emptyView.SetTextColor(TextSecondary);
+                emptyView.SetPadding(Dp(8), Dp(12), Dp(8), Dp(12));
+                listLayout.AddView(emptyView);
+                return;
+            }
+
+            foreach (var dir in dirs)
+            {
+                var name = Path.GetFileName(dir);
+                var row = BuildFolderEntryRow($"[DIR]  {name}", "Open", AccentCyan, () =>
+                {
+                    currentFolder = dir;
+                    RenderFolder();
+                });
+                listLayout.AddView(row);
+            }
+
+            foreach (var file in files)
+            {
+                var name = Path.GetFileName(file);
+                long size = 0;
+                try { size = new FileInfo(file).Length; }
+                catch { /* ignore */ }
+                var sizeLabel = FormatFileSize(size);
+                var row = BuildFolderEntryRow(name, sizeLabel, TextPrimary, () =>
+                {
+                    if (AssetBootstrapper.IsEditableTextFile(file))
+                    {
+                        _ = OpenTextFileEditorAsync(file);
+                    }
+                    else
+                    {
+                        CopyToClipboard("File path", file);
+                        Toast.MakeText(this, "Binary file path copied (edit externally).", ToastLength.Short)?.Show();
+                    }
+                });
+                listLayout.AddView(row);
+            }
+        }
+
+        var dialogBuilder = new AlertDialog.Builder(this);
+        dialogBuilder.SetView(container);
+        var dialog = dialogBuilder.Create();
+
+        upBtn.Click += (_, _) =>
+        {
+            var parent = Path.GetDirectoryName(currentFolder);
+            if (!string.IsNullOrEmpty(parent) && AssetBootstrapper.IsPathInsideDirectory(rootDir, parent))
+            {
+                currentFolder = parent;
+                RenderFolder();
+            }
+        };
+        importHereBtn.Click += (_, _) =>
+        {
+            _onFolderImported = () => RunOnUiThread(RenderFolder);
+            LaunchFolderImportPicker(currentFolder);
+        };
+        filesBtn.Click += (_, _) => OpenConfigFolderExternal(currentFolder);
+        copyBtn.Click += (_, _) => CopyToClipboard("Folder path", currentFolder);
+        closeBtn.Click += (_, _) =>
+        {
+            _onFolderImported = null;
+            dialog?.Dismiss();
+        };
+
+        if (dialog != null)
+            dialog.DismissEvent += (_, _) => _onFolderImported = null;
+        RenderFolder();
+        dialog?.Show();
+    }
+
+    private LinearLayout BuildFolderEntryRow(string label, string meta, Color textColor, Action onClick)
+    {
+        var row = new LinearLayout(this)
+        {
+            Orientation = Orientation.Horizontal,
+            LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        };
+        ((LinearLayout.LayoutParams)row.LayoutParameters!).BottomMargin = Dp(6);
+        row.SetGravity(GravityFlags.CenterVertical);
+        row.SetPadding(Dp(10), Dp(9), Dp(10), Dp(9));
+        row.Background = MakeRoundedDrawable(SurfaceAltColor, BorderColor, 8);
+        row.Clickable = true;
+        row.Click += (_, _) => onClick();
+
+        var nameView = new TextView(this) { Text = label, TextSize = 12f };
+        nameView.SetTextColor(textColor);
+        nameView.SetTypeface(Typeface.Monospace, TypefaceStyle.Normal);
+        row.AddView(nameView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f) { RightMargin = Dp(8) });
+
+        var metaView = new TextView(this) { Text = meta, TextSize = 11f };
+        metaView.SetTextColor(TextSecondary);
+        row.AddView(metaView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent));
+        return row;
+    }
+
+    private static string FormatFileSize(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
+        return $"{bytes / (1024.0 * 1024.0):F1} MB";
     }
 
     private async Task OpenConfigEditorAsync()
@@ -841,7 +1074,7 @@ public sealed class MainActivity : Activity
             var configPath = AssetBootstrapper.GetConfigFilePath(_workDir);
             var json = await Task.Run(() => AssetBootstrapper.ReadConfigJson(_workDir));
 
-            RunOnUiThread(() => ShowConfigEditorDialog(configPath, json));
+            RunOnUiThread(() => ShowTextEditorDialog(configPath, json, showExport: true));
         }
         catch (Exception ex)
         {
@@ -849,8 +1082,25 @@ public sealed class MainActivity : Activity
         }
     }
 
-    private void ShowConfigEditorDialog(string configPath, string initialJson)
+    private async Task OpenTextFileEditorAsync(string filePath)
     {
+        try
+        {
+            if (string.IsNullOrEmpty(_workDir))
+                _workDir = await AssetBootstrapper.EnsureConfigExtractedAsync(this);
+
+            var content = await Task.Run(() => AssetBootstrapper.ReadEditableTextFile(_workDir, filePath));
+            RunOnUiThread(() => ShowTextEditorDialog(filePath, content, showExport: false));
+        }
+        catch (Exception ex)
+        {
+            RunOnUiThread(() => Toast.MakeText(this, $"Failed to open file: {ex.Message}", ToastLength.Long)?.Show());
+        }
+    }
+
+    private void ShowTextEditorDialog(string filePath, string initialText, bool showExport)
+    {
+        var fileName = Path.GetFileName(filePath);
         var container = new LinearLayout(this)
         {
             Orientation = Orientation.Vertical,
@@ -861,7 +1111,7 @@ public sealed class MainActivity : Activity
 
         var heading = new TextView(this)
         {
-            Text = "Config.json",
+            Text = fileName,
             TextSize = 16f
         };
         heading.SetTextColor(AccentCyan);
@@ -870,7 +1120,7 @@ public sealed class MainActivity : Activity
 
         var pathLabel = new TextView(this)
         {
-            Text = configPath,
+            Text = filePath,
             TextSize = 11f
         };
         pathLabel.SetTextColor(TextSecondary);
@@ -897,7 +1147,7 @@ public sealed class MainActivity : Activity
         editorScroll.SetPadding(Dp(10), Dp(8), Dp(10), Dp(8));
         var editor = new EditText(this)
         {
-            Text = initialJson,
+            Text = initialText,
             TextSize = 11.5f,
             InputType = InputTypes.ClassText | InputTypes.TextFlagMultiLine | InputTypes.TextFlagNoSuggestions,
             Gravity = GravityFlags.Top | GravityFlags.Start
@@ -917,11 +1167,15 @@ public sealed class MainActivity : Activity
             LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         };
         var closeBtn = MakeSmallButton("Close");
-        var exportBtn = MakeSmallButton("Export");
         var saveBtn = MakeActionButton("Save", AccentCyan, Color.ParseColor("#081018"));
 
         buttonRow.AddView(closeBtn, new LinearLayout.LayoutParams(0, Dp(40), 1f) { RightMargin = Dp(6) });
-        buttonRow.AddView(exportBtn, new LinearLayout.LayoutParams(0, Dp(40), 1f) { RightMargin = Dp(6) });
+        if (showExport)
+        {
+            var exportBtn = MakeSmallButton("Export");
+            exportBtn.Click += (_, _) => LaunchConfigExportPicker();
+            buttonRow.AddView(exportBtn, new LinearLayout.LayoutParams(0, Dp(40), 1f) { RightMargin = Dp(6) });
+        }
         buttonRow.AddView(saveBtn, new LinearLayout.LayoutParams(0, Dp(40), 1.2f));
         container.AddView(buttonRow);
 
@@ -931,17 +1185,16 @@ public sealed class MainActivity : Activity
         dialog?.SetCanceledOnTouchOutside(false);
 
         closeBtn.Click += (_, _) => dialog?.Dismiss();
-        exportBtn.Click += (_, _) => LaunchConfigExportPicker();
         saveBtn.Click += (_, _) =>
         {
             if (string.IsNullOrEmpty(_workDir)) return;
             try
             {
-                AssetBootstrapper.SaveValidatedConfigJson(_workDir, editor.Text ?? string.Empty);
+                AssetBootstrapper.SaveEditableTextFile(_workDir, filePath, editor.Text ?? string.Empty);
                 RefreshServerMeta();
                 var note = ServerForegroundService.CurrentState == ServerRuntimeState.Running
-                    ? "Saved Config.json. Restart server to apply."
-                    : "Saved Config.json.";
+                    ? $"Saved {fileName}. Restart server to apply."
+                    : $"Saved {fileName}.";
                 Toast.MakeText(this, note, ToastLength.Long)?.Show();
                 dialog?.Dismiss();
             }
@@ -953,6 +1206,46 @@ public sealed class MainActivity : Activity
         };
 
         dialog?.Show();
+    }
+
+    private async Task ImportSelectedFileToFolderAsync(Android.Net.Uri uri, string? targetFolder)
+    {
+        if (_importingConfig) return;
+        if (string.IsNullOrEmpty(_workDir))
+            _workDir = await AssetBootstrapper.EnsureConfigExtractedAsync(this);
+
+        var destination = string.IsNullOrWhiteSpace(targetFolder)
+            ? AssetBootstrapper.GetConfigDirectory(_workDir)
+            : targetFolder;
+
+        SetConfigImportBusy(true);
+        try
+        {
+            var (fileName, _, bytes) = await AssetBootstrapper.ImportFileToFolderAsync(this, uri, _workDir, destination);
+            RunOnUiThread(() =>
+            {
+                RefreshServerMeta();
+                _onFolderImported?.Invoke();
+                var folderName = Path.GetFileName(destination);
+                var note = ServerForegroundService.CurrentState == ServerRuntimeState.Running
+                    ? $"Imported {fileName} ({FormatFileSize(bytes)}) to {folderName}/. Restart server to apply."
+                    : $"Imported {fileName} ({FormatFileSize(bytes)}) to {folderName}/.";
+                Toast.MakeText(this, note, ToastLength.Long)?.Show();
+            });
+        }
+        catch (Exception ex)
+        {
+            RunOnUiThread(() =>
+            {
+                RefreshServerMeta();
+                Toast.MakeText(this, $"Import failed: {ex.Message}", ToastLength.Long)?.Show();
+            });
+        }
+        finally
+        {
+            _pendingImportFolder = null;
+            SetConfigImportBusy(false);
+        }
     }
 
     private async Task ImportSelectedConfigAsync(Android.Net.Uri uri)
@@ -1012,7 +1305,7 @@ public sealed class MainActivity : Activity
         RunOnUiThread(() =>
         {
             _importConfigButton.Enabled = !busy;
-            _importConfigButton.Text = busy ? "Importing..." : "Import Config";
+            _importConfigButton.Text = busy ? "Importing..." : "Import File";
         });
     }
 
@@ -1383,16 +1676,19 @@ public sealed class MainActivity : Activity
             _resourceStatusText.SetTextColor(AmberColor);
         }
 
-        var (cfgExists, cfgBytes) = AssetBootstrapper.GetConfigFileInfo(_workDir);
-        _configPathText.Text = AssetBootstrapper.GetConfigFilePath(_workDir);
-        if (cfgExists)
+        var configDir = AssetBootstrapper.GetConfigDirectory(_workDir);
+        var (dirExists, folderCount, fileCount) = AssetBootstrapper.GetConfigFolderSummary(_workDir);
+        _configPathText.Text = configDir;
+        if (dirExists)
         {
-            _configStatusText.Text = $"Ready · {cfgBytes / 1024.0:F1} KB";
+            var folderWord = folderCount == 1 ? "folder" : "folders";
+            var fileWord = fileCount == 1 ? "file" : "files";
+            _configStatusText.Text = $"Ready · {folderCount} {folderWord}, {fileCount} {fileWord}";
             _configStatusText.SetTextColor(GreenColor);
         }
         else
         {
-            _configStatusText.Text = "Not created yet · Tap Edit JSON to initialize.";
+            _configStatusText.Text = "Not created yet · Tap Open Folder to initialize.";
             _configStatusText.SetTextColor(AmberColor);
         }
     }
