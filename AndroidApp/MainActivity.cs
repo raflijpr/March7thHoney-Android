@@ -26,6 +26,8 @@ public sealed class MainActivity : Activity
     private const int RequestImportResource = 7001;
     private const int RequestPostNotifications = 7002;
     private const int RequestOverlayPermission = 7003;
+    private const int RequestImportConfig = 7004;
+    private const int RequestExportConfig = 7005;
 
     private static readonly Color BgColor = Color.ParseColor("#0F1219");
     private static readonly Color SurfaceColor = Color.ParseColor("#181C27");
@@ -41,6 +43,7 @@ public sealed class MainActivity : Activity
     private string? _workDir;
     private bool _autoScroll = true;
     private bool _importingResource;
+    private bool _importingConfig;
     private int _activeTab;
     private string _currentWebPath = "/player/index.html";
     private string? _pendingFloatingUrl;
@@ -58,11 +61,14 @@ public sealed class MainActivity : Activity
     private TextView _dispatchInfoText = null!;
     private TextView _gatewayInfoText = null!;
     private TextView _resourceStatusText = null!;
+    private TextView _configStatusText = null!;
+    private TextView _configPathText = null!;
     private TextView _adminKeyText = null!;
     private TextView _errorBannerText = null!;
     private Button _startStopButton = null!;
     private Button _importResourceButton = null!;
     private Button _downloadResourceButton = null!;
+    private Button _importConfigButton = null!;
     private EditText _resourceUrlInput = null!;
     private Switch _lanSwitch = null!;
     private TextView _overlayPermStatusText = null!;
@@ -381,6 +387,56 @@ public sealed class MainActivity : Activity
         resBtnRow.AddView(_importResourceButton, new LinearLayout.LayoutParams(0, Dp(44), 1f));
         resCard.AddView(resBtnRow);
         body.AddView(resCard);
+
+        // App config file card
+        var cfgCard = CreateCard("Config File (Config.json)");
+        _configStatusText = new TextView(this) { Text = "Checking...", TextSize = 13f };
+        _configStatusText.SetTextColor(TextSecondary);
+        var cfgStatusLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        cfgStatusLp.BottomMargin = Dp(4);
+        cfgCard.AddView(_configStatusText, cfgStatusLp);
+
+        _configPathText = new TextView(this) { Text = "Config.json", TextSize = 11f };
+        _configPathText.SetTextColor(TextSecondary);
+        _configPathText.SetTypeface(Typeface.Monospace, TypefaceStyle.Normal);
+        var cfgPathLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        cfgPathLp.BottomMargin = Dp(10);
+        cfgCard.AddView(_configPathText, cfgPathLp);
+
+        var cfgPrimaryRow = new LinearLayout(this)
+        {
+            Orientation = Orientation.Horizontal,
+            LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        };
+        var openConfigBtn = MakeActionButton("Open Config", AccentCyan, Color.ParseColor("#081018"));
+        openConfigBtn.Click += (_, _) => _ = OpenConfigEditorAsync();
+        var openCfgLp = new LinearLayout.LayoutParams(0, Dp(44), 1f) { RightMargin = Dp(8) };
+        cfgPrimaryRow.AddView(openConfigBtn, openCfgLp);
+
+        _importConfigButton = MakeActionButton("Import File", SurfaceAltColor, TextPrimary, BorderColor);
+        _importConfigButton.Click += (_, _) => LaunchConfigPicker();
+        cfgPrimaryRow.AddView(_importConfigButton, new LinearLayout.LayoutParams(0, Dp(44), 1f));
+        var cfgPrimaryLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        cfgPrimaryLp.BottomMargin = Dp(8);
+        cfgCard.AddView(cfgPrimaryRow, cfgPrimaryLp);
+
+        var cfgQuickRow = new LinearLayout(this)
+        {
+            Orientation = Orientation.Horizontal,
+            LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        };
+        var openFolderBtn = MakeSmallButton("Open Folder");
+        openFolderBtn.Click += (_, _) => OpenConfigFolder();
+        var exportCfgBtn = MakeSmallButton("Export");
+        exportCfgBtn.Click += (_, _) => LaunchConfigExportPicker();
+        var copyCfgPathBtn = MakeSmallButton("Copy Path");
+        copyCfgPathBtn.Click += (_, _) => CopyConfigPath();
+
+        cfgQuickRow.AddView(openFolderBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f) { RightMargin = Dp(6) });
+        cfgQuickRow.AddView(exportCfgBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f) { RightMargin = Dp(6) });
+        cfgQuickRow.AddView(copyCfgPathBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f));
+        cfgCard.AddView(cfgQuickRow);
+        body.AddView(cfgCard);
 
         // Floating browser overlay card
         var floatingCard = CreateCard("Floating Browser Overlay");
@@ -701,6 +757,10 @@ public sealed class MainActivity : Activity
         base.OnActivityResult(requestCode, resultCode, data);
         if (requestCode == RequestImportResource && resultCode == Result.Ok && data?.Data != null)
             _ = ImportSelectedResourceAsync(data.Data);
+        else if (requestCode == RequestImportConfig && resultCode == Result.Ok && data?.Data != null)
+            _ = ImportSelectedConfigAsync(data.Data);
+        else if (requestCode == RequestExportConfig && resultCode == Result.Ok && data?.Data != null)
+            _ = ExportSelectedConfigAsync(data.Data);
         else if (requestCode == RequestOverlayPermission)
         {
             RefreshFloatingBrowserCard();
@@ -709,6 +769,251 @@ public sealed class MainActivity : Activity
             if (!string.IsNullOrWhiteSpace(pending) && HasOverlayPermission())
                 StartFloatingBrowserService(pending);
         }
+    }
+
+    private void LaunchConfigPicker()
+    {
+        if (_importingConfig) return;
+        var intent = new Intent(Intent.ActionOpenDocument);
+        intent.AddCategory(Intent.CategoryOpenable);
+        // Leave MIME type open because some OEM file managers do not label .json as application/json.
+        intent.SetType("*/*");
+        intent.AddFlags(ActivityFlags.GrantReadUriPermission);
+        StartActivityForResult(intent, RequestImportConfig);
+    }
+
+    private void LaunchConfigExportPicker()
+    {
+        var intent = new Intent(Intent.ActionCreateDocument);
+        intent.AddCategory(Intent.CategoryOpenable);
+        intent.SetType("application/json");
+        intent.PutExtra(Intent.ExtraTitle, "Config.json");
+        StartActivityForResult(intent, RequestExportConfig);
+    }
+
+    private void CopyConfigPath()
+    {
+        if (string.IsNullOrEmpty(_workDir))
+        {
+            Toast.MakeText(this, "Workspace is still initializing.", ToastLength.Short)?.Show();
+            return;
+        }
+        CopyToClipboard("Config.json path", AssetBootstrapper.GetConfigFilePath(_workDir));
+    }
+
+    private void OpenConfigFolder()
+    {
+        if (string.IsNullOrEmpty(_workDir))
+        {
+            Toast.MakeText(this, "Workspace is still initializing.", ToastLength.Short)?.Show();
+            return;
+        }
+
+        try
+        {
+            var docId = $"primary:Android/data/{PackageName}/files/March7thHoney";
+            var folderUri = Android.Provider.DocumentsContract.BuildDocumentUri("com.android.externalstorage.documents", docId);
+            if (folderUri != null)
+            {
+                var intent = new Intent(Intent.ActionView);
+                intent.SetDataAndType(folderUri, "vnd.android.document/directory");
+                intent.AddFlags(ActivityFlags.GrantReadUriPermission);
+                StartActivity(intent);
+                return;
+            }
+        }
+        catch
+        {
+            // Android 11+ scoped storage blocks direct external browsing of Android/data on many devices.
+        }
+
+        CopyToClipboard("Config folder path", _workDir);
+        Toast.MakeText(this, "Cannot open Android/data directly on this device. Folder path copied.", ToastLength.Long)?.Show();
+    }
+
+    private async Task OpenConfigEditorAsync()
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(_workDir))
+                _workDir = await AssetBootstrapper.EnsureConfigExtractedAsync(this);
+
+            var configPath = AssetBootstrapper.GetConfigFilePath(_workDir);
+            var json = await Task.Run(() => AssetBootstrapper.ReadConfigJson(_workDir));
+
+            RunOnUiThread(() => ShowConfigEditorDialog(configPath, json));
+        }
+        catch (Exception ex)
+        {
+            RunOnUiThread(() => Toast.MakeText(this, $"Failed to open Config.json: {ex.Message}", ToastLength.Long)?.Show());
+        }
+    }
+
+    private void ShowConfigEditorDialog(string configPath, string initialJson)
+    {
+        var container = new LinearLayout(this)
+        {
+            Orientation = Orientation.Vertical,
+            LayoutParameters = new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        };
+        container.SetBackgroundColor(SurfaceColor);
+        container.SetPadding(Dp(16), Dp(14), Dp(16), Dp(14));
+
+        var heading = new TextView(this)
+        {
+            Text = "Config.json",
+            TextSize = 16f
+        };
+        heading.SetTextColor(AccentCyan);
+        heading.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
+        container.AddView(heading);
+
+        var pathLabel = new TextView(this)
+        {
+            Text = configPath,
+            TextSize = 11f
+        };
+        pathLabel.SetTextColor(TextSecondary);
+        pathLabel.SetTypeface(Typeface.Monospace, TypefaceStyle.Normal);
+        var pathLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        pathLp.TopMargin = Dp(2);
+        pathLp.BottomMargin = Dp(10);
+        container.AddView(pathLabel, pathLp);
+
+        var errorText = new TextView(this)
+        {
+            Visibility = ViewStates.Gone,
+            TextSize = 12f
+        };
+        errorText.SetTextColor(Color.White);
+        errorText.SetPadding(Dp(10), Dp(8), Dp(10), Dp(8));
+        errorText.Background = MakeRoundedDrawable(Color.ParseColor("#4A1E2B"), AccentPink, 8);
+        var errLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        errLp.BottomMargin = Dp(8);
+        container.AddView(errorText, errLp);
+
+        var editorScroll = new ScrollView(this);
+        editorScroll.Background = MakeRoundedDrawable(BgColor, BorderColor, 10);
+        editorScroll.SetPadding(Dp(10), Dp(8), Dp(10), Dp(8));
+        var editor = new EditText(this)
+        {
+            Text = initialJson,
+            TextSize = 11.5f,
+            InputType = InputTypes.ClassText | InputTypes.TextFlagMultiLine | InputTypes.TextFlagNoSuggestions,
+            Gravity = GravityFlags.Top | GravityFlags.Start
+        };
+        editor.SetTextColor(TextPrimary);
+        editor.SetTypeface(Typeface.Monospace, TypefaceStyle.Normal);
+        editor.SetBackgroundColor(Color.Transparent);
+        editor.SetHorizontallyScrolling(true);
+        editorScroll.AddView(editor, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
+        var scrollLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(340));
+        scrollLp.BottomMargin = Dp(12);
+        container.AddView(editorScroll, scrollLp);
+
+        var buttonRow = new LinearLayout(this)
+        {
+            Orientation = Orientation.Horizontal,
+            LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        };
+        var closeBtn = MakeSmallButton("Close");
+        var exportBtn = MakeSmallButton("Export");
+        var saveBtn = MakeActionButton("Save", AccentCyan, Color.ParseColor("#081018"));
+
+        buttonRow.AddView(closeBtn, new LinearLayout.LayoutParams(0, Dp(40), 1f) { RightMargin = Dp(6) });
+        buttonRow.AddView(exportBtn, new LinearLayout.LayoutParams(0, Dp(40), 1f) { RightMargin = Dp(6) });
+        buttonRow.AddView(saveBtn, new LinearLayout.LayoutParams(0, Dp(40), 1.2f));
+        container.AddView(buttonRow);
+
+        var dialogBuilder = new AlertDialog.Builder(this);
+        dialogBuilder.SetView(container);
+        var dialog = dialogBuilder.Create();
+        dialog?.SetCanceledOnTouchOutside(false);
+
+        closeBtn.Click += (_, _) => dialog?.Dismiss();
+        exportBtn.Click += (_, _) => LaunchConfigExportPicker();
+        saveBtn.Click += (_, _) =>
+        {
+            if (string.IsNullOrEmpty(_workDir)) return;
+            try
+            {
+                AssetBootstrapper.SaveValidatedConfigJson(_workDir, editor.Text ?? string.Empty);
+                RefreshServerMeta();
+                var note = ServerForegroundService.CurrentState == ServerRuntimeState.Running
+                    ? "Saved Config.json. Restart server to apply."
+                    : "Saved Config.json.";
+                Toast.MakeText(this, note, ToastLength.Long)?.Show();
+                dialog?.Dismiss();
+            }
+            catch (Exception ex)
+            {
+                errorText.Text = ex.Message;
+                errorText.Visibility = ViewStates.Visible;
+            }
+        };
+
+        dialog?.Show();
+    }
+
+    private async Task ImportSelectedConfigAsync(Android.Net.Uri uri)
+    {
+        if (_importingConfig) return;
+        if (string.IsNullOrEmpty(_workDir))
+            _workDir = await AssetBootstrapper.EnsureConfigExtractedAsync(this);
+
+        SetConfigImportBusy(true);
+        try
+        {
+            var bytes = await AssetBootstrapper.ImportConfigJsonAsync(this, uri, _workDir);
+            RunOnUiThread(() =>
+            {
+                RefreshServerMeta();
+                var note = ServerForegroundService.CurrentState == ServerRuntimeState.Running
+                    ? $"Imported Config.json ({bytes / 1024.0:F1} KB). Restart server to apply."
+                    : $"Imported Config.json ({bytes / 1024.0:F1} KB).";
+                Toast.MakeText(this, note, ToastLength.Long)?.Show();
+            });
+        }
+        catch (Exception ex)
+        {
+            RunOnUiThread(() =>
+            {
+                RefreshServerMeta();
+                Toast.MakeText(this, $"Config import failed: {ex.Message}", ToastLength.Long)?.Show();
+            });
+        }
+        finally
+        {
+            SetConfigImportBusy(false);
+        }
+    }
+
+    private async Task ExportSelectedConfigAsync(Android.Net.Uri uri)
+    {
+        if (string.IsNullOrEmpty(_workDir))
+            _workDir = await AssetBootstrapper.EnsureConfigExtractedAsync(this);
+
+        try
+        {
+            var bytes = await AssetBootstrapper.ExportConfigJsonAsync(this, uri, _workDir);
+            RunOnUiThread(() =>
+                Toast.MakeText(this, $"Exported Config.json ({bytes / 1024.0:F1} KB).", ToastLength.Short)?.Show());
+        }
+        catch (Exception ex)
+        {
+            RunOnUiThread(() =>
+                Toast.MakeText(this, $"Config export failed: {ex.Message}", ToastLength.Long)?.Show());
+        }
+    }
+
+    private void SetConfigImportBusy(bool busy)
+    {
+        _importingConfig = busy;
+        RunOnUiThread(() =>
+        {
+            _importConfigButton.Enabled = !busy;
+            _importConfigButton.Text = busy ? "Importing..." : "Import Config";
+        });
     }
 
     private bool HasOverlayPermission() =>
@@ -1076,6 +1381,19 @@ public sealed class MainActivity : Activity
         {
             _resourceStatusText.Text = "Missing · Add URL, put in Downloads, or tap Import File.";
             _resourceStatusText.SetTextColor(AmberColor);
+        }
+
+        var (cfgExists, cfgBytes) = AssetBootstrapper.GetConfigFileInfo(_workDir);
+        _configPathText.Text = AssetBootstrapper.GetConfigFilePath(_workDir);
+        if (cfgExists)
+        {
+            _configStatusText.Text = $"Ready · {cfgBytes / 1024.0:F1} KB";
+            _configStatusText.SetTextColor(GreenColor);
+        }
+        else
+        {
+            _configStatusText.Text = "Not created yet · Tap Open Config to initialize.";
+            _configStatusText.SetTextColor(AmberColor);
         }
     }
 

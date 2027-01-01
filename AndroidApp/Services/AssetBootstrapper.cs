@@ -56,9 +56,18 @@ public static class AssetBootstrapper
         }
     }
 
+    private const int MaxConfigBytes = 2 * 1024 * 1024;
+
     public static string GetConfigFilePath(string workDir) => Path.Combine(workDir, "Config.json");
 
     public static string GetResourceBinPath(string workDir) => Path.Combine(workDir, "Config", "Resource.bin");
+
+    public static (bool Exists, long SizeBytes) GetConfigFileInfo(string workDir)
+    {
+        var path = GetConfigFilePath(workDir);
+        var info = new FileInfo(path);
+        return info.Exists ? (true, info.Length) : (false, 0);
+    }
 
     public static (bool Exists, long SizeBytes) GetResourceBinInfo(string workDir)
     {
@@ -70,6 +79,79 @@ public static class AssetBootstrapper
     public static ConfigContainer LoadOrCreateConfig(string workDir)
     {
         return EnsureDefaultConfigExists(workDir);
+    }
+
+    public static string ReadConfigJson(string workDir)
+    {
+        var path = GetConfigFilePath(workDir);
+        if (!File.Exists(path))
+            EnsureDefaultConfigExists(workDir);
+        return File.ReadAllText(path);
+    }
+
+    public static long SaveValidatedConfigJson(string workDir, string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            throw new InvalidDataException("Config.json is empty.");
+        if (System.Text.Encoding.UTF8.GetByteCount(json) > MaxConfigBytes)
+            throw new InvalidDataException($"Config file is too large (max {MaxConfigBytes / (1024 * 1024)} MB).");
+
+        ConfigContainer? parsed;
+        try
+        {
+            parsed = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.ConfigContainer);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"Invalid Config.json syntax: {ex.Message}", ex);
+        }
+
+        if (parsed == null)
+            throw new InvalidDataException("Config.json deserialized to null.");
+
+        SaveConfig(workDir, parsed);
+        return new FileInfo(GetConfigFilePath(workDir)).Length;
+    }
+
+    public static async Task<long> ImportConfigJsonAsync(
+        Context context,
+        Android.Net.Uri uri,
+        string workDir,
+        CancellationToken cancellationToken = default)
+    {
+        await using var input = context.ContentResolver?.OpenInputStream(uri)
+            ?? throw new InvalidOperationException("Unable to open selected config file stream.");
+        using var ms = new MemoryStream();
+        var buffer = new byte[16 * 1024];
+        int read;
+        while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            if (ms.Length + read > MaxConfigBytes)
+                throw new InvalidDataException($"Config file is too large (max {MaxConfigBytes / (1024 * 1024)} MB).");
+            ms.Write(buffer, 0, read);
+        }
+
+        var json = System.Text.Encoding.UTF8.GetString(ms.ToArray());
+        // Strip a leading UTF-8 BOM if present so System.Text.Json accepts externally saved files.
+        if (json.Length > 0 && json[0] == '\uFEFF')
+            json = json[1..];
+        return SaveValidatedConfigJson(workDir, json);
+    }
+
+    public static async Task<long> ExportConfigJsonAsync(
+        Context context,
+        Android.Net.Uri uri,
+        string workDir,
+        CancellationToken cancellationToken = default)
+    {
+        var json = ReadConfigJson(workDir);
+        var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+        await using var output = context.ContentResolver?.OpenOutputStream(uri, "wt")
+            ?? context.ContentResolver?.OpenOutputStream(uri)
+            ?? throw new InvalidOperationException("Unable to open destination file stream.");
+        await output.WriteAsync(bytes, cancellationToken);
+        await output.FlushAsync(cancellationToken);
+        return bytes.Length;
     }
 
     public static void SaveConfig(string workDir, ConfigContainer config)
