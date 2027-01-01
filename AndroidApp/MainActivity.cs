@@ -16,7 +16,7 @@ using March7thHoney.ServerHost;
 namespace March7thHoney.AndroidApp;
 
 [Activity(
-    Label = "March7thHoney 4.8.51",
+    Label = "March7thHoney",
     MainLauncher = true,
     Exported = true,
     LaunchMode = LaunchMode.SingleTop,
@@ -173,7 +173,7 @@ public sealed class MainActivity : Activity
         };
         var title = new TextView(this)
         {
-            Text = "March7thHoney 4.8.51",
+            Text = "March7thHoney",
             TextSize = 18f
         };
         title.SetTextColor(TextPrimary);
