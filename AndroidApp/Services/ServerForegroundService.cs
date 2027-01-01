@@ -256,7 +256,7 @@ public sealed class ServerForegroundService : Service
 
         var channel = new NotificationChannel(ChannelId, "March7thHoney Server", NotificationImportance.Low)
         {
-            Description = "Keeps the local HSR 4.8.51 server running in the background"
+            Description = "Keeps the local March7thHoney server running in the background"
         };
         manager.CreateNotificationChannel(channel);
     }
