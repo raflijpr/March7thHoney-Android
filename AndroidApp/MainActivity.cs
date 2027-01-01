@@ -25,6 +25,7 @@ public sealed class MainActivity : Activity
 {
     private const int RequestImportResource = 7001;
     private const int RequestPostNotifications = 7002;
+    private const int RequestOverlayPermission = 7003;
 
     private static readonly Color BgColor = Color.ParseColor("#0F1219");
     private static readonly Color SurfaceColor = Color.ParseColor("#181C27");
@@ -42,6 +43,7 @@ public sealed class MainActivity : Activity
     private bool _importingResource;
     private int _activeTab;
     private string _currentWebPath = "/player/index.html";
+    private string? _pendingFloatingUrl;
 
     // Header
     private TextView _statusBadge = null!;
@@ -63,6 +65,9 @@ public sealed class MainActivity : Activity
     private Button _downloadResourceButton = null!;
     private EditText _resourceUrlInput = null!;
     private Switch _lanSwitch = null!;
+    private TextView _overlayPermStatusText = null!;
+    private EditText _floatingUrlInput = null!;
+    private Button _floatingToggleButton = null!;
 
     // Console tab controls
     private ScrollView _logScrollView = null!;
@@ -98,8 +103,10 @@ public sealed class MainActivity : Activity
         ServerForegroundService.OnStateChanged += HandleStateChanged;
         ServerForegroundService.OnLogAdded += HandleLogAdded;
         ServerForegroundService.OnResourceStatusChanged += HandleResourceStatusChanged;
+        FloatingBrowserService.OnRunningChanged += HandleFloatingRunningChanged;
         RefreshLogView();
         UpdateUiForState(ServerForegroundService.CurrentState);
+        RefreshFloatingBrowserCard();
     }
 
     protected override void OnStop()
@@ -107,6 +114,7 @@ public sealed class MainActivity : Activity
         ServerForegroundService.OnStateChanged -= HandleStateChanged;
         ServerForegroundService.OnLogAdded -= HandleLogAdded;
         ServerForegroundService.OnResourceStatusChanged -= HandleResourceStatusChanged;
+        FloatingBrowserService.OnRunningChanged -= HandleFloatingRunningChanged;
         base.OnStop();
     }
 
@@ -374,6 +382,71 @@ public sealed class MainActivity : Activity
         resCard.AddView(resBtnRow);
         body.AddView(resCard);
 
+        // Floating browser overlay card
+        var floatingCard = CreateCard("Floating Browser Overlay");
+        _overlayPermStatusText = new TextView(this)
+        {
+            Text = "Checking overlay permission...",
+            TextSize = 12.5f
+        };
+        _overlayPermStatusText.SetTextColor(TextSecondary);
+        var overlayStatusLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        overlayStatusLp.BottomMargin = Dp(8);
+        floatingCard.AddView(_overlayPermStatusText, overlayStatusLp);
+
+        var floatingDesc = new TextView(this)
+        {
+            Text = "Open SRTools (srtools.punklorde.org), local panels, or any website in a floating window over your game with built-in file import/export.",
+            TextSize = 12f
+        };
+        floatingDesc.SetTextColor(TextSecondary);
+        var floatingDescLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        floatingDescLp.BottomMargin = Dp(10);
+        floatingCard.AddView(floatingDesc, floatingDescLp);
+
+        _floatingUrlInput = new EditText(this)
+        {
+            Text = FloatingBrowserBookmarks.DefaultUrl,
+            Hint = "https://srtools.punklorde.org or any URL",
+            TextSize = 12.5f,
+            InputType = InputTypes.ClassText | InputTypes.TextVariationUri
+        };
+        _floatingUrlInput.SetSingleLine(true);
+        _floatingUrlInput.SetTextColor(TextPrimary);
+        _floatingUrlInput.SetHintTextColor(TextSecondary);
+        _floatingUrlInput.SetPadding(Dp(12), Dp(10), Dp(12), Dp(10));
+        _floatingUrlInput.Background = MakeRoundedDrawable(BgColor, BorderColor, 10);
+        var fUrlLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
+        fUrlLp.BottomMargin = Dp(10);
+        floatingCard.AddView(_floatingUrlInput, fUrlLp);
+
+        _floatingToggleButton = MakeActionButton("Launch Floating Browser", AccentCyan, Color.ParseColor("#081018"));
+        _floatingToggleButton.Click += (_, _) => OnFloatingToggleClicked();
+        var fBtnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, Dp(46));
+        fBtnLp.BottomMargin = Dp(8);
+        floatingCard.AddView(_floatingToggleButton, fBtnLp);
+
+        var quickRow = new LinearLayout(this)
+        {
+            Orientation = Orientation.Horizontal,
+            LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
+        };
+        var srToolsBtn = MakeSmallButton("SRTools");
+        srToolsBtn.Click += (_, _) => OpenFloatingBrowserAt(FloatingBrowserBookmarks.DefaultUrl);
+        var playerFloatBtn = MakeSmallButton("Player");
+        playerFloatBtn.Click += (_, _) => OpenFloatingBrowserAt($"{GetLoopbackWebBase()}/player/index.html");
+        var adminFloatBtn = MakeSmallButton("Admin");
+        adminFloatBtn.Click += (_, _) => OpenFloatingBrowserAt($"{GetLoopbackWebBase()}/admin/index.html");
+
+        var qLp1 = new LinearLayout.LayoutParams(0, Dp(36), 1f) { RightMargin = Dp(6) };
+        var qLp2 = new LinearLayout.LayoutParams(0, Dp(36), 1f) { RightMargin = Dp(6) };
+        var qLp3 = new LinearLayout.LayoutParams(0, Dp(36), 1f);
+        quickRow.AddView(srToolsBtn, qLp1);
+        quickRow.AddView(playerFloatBtn, qLp2);
+        quickRow.AddView(adminFloatBtn, qLp3);
+        floatingCard.AddView(quickRow);
+        body.AddView(floatingCard);
+
         // Client guide card
         var guideCard = CreateCard("How to Connect");
         var guideText = new TextView(this)
@@ -526,18 +599,24 @@ public sealed class MainActivity : Activity
         _adminTabBtn = MakeSmallButton("Admin Panel");
         var reloadBtn = MakeSmallButton("Reload");
         var browserBtn = MakeSmallButton("Browser");
+        var floatBtn = MakeSmallButton("Float");
 
         _playerTabBtn.Click += (_, _) => LoadWebPath("/player/index.html");
         _adminTabBtn.Click += (_, _) => LoadWebPath("/admin/index.html");
         reloadBtn.Click += (_, _) => LoadWebPath(_currentWebPath);
         browserBtn.Click += (_, _) => OpenCurrentWebInBrowser();
+        floatBtn.Click += (_, _) => OpenFloatingBrowserAt(
+            ServerForegroundService.CurrentState == ServerRuntimeState.Running
+                ? $"{GetLoopbackWebBase()}{_currentWebPath}"
+                : FloatingBrowserBookmarks.DefaultUrl);
 
         var spacing = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent);
         spacing.RightMargin = Dp(6);
         bar.AddView(_playerTabBtn, spacing);
         bar.AddView(_adminTabBtn, spacing);
         bar.AddView(reloadBtn, spacing);
-        bar.AddView(browserBtn);
+        bar.AddView(browserBtn, spacing);
+        bar.AddView(floatBtn);
         layout.AddView(bar);
 
         _webHintText = new TextView(this)
@@ -622,6 +701,109 @@ public sealed class MainActivity : Activity
         base.OnActivityResult(requestCode, resultCode, data);
         if (requestCode == RequestImportResource && resultCode == Result.Ok && data?.Data != null)
             _ = ImportSelectedResourceAsync(data.Data);
+        else if (requestCode == RequestOverlayPermission)
+        {
+            RefreshFloatingBrowserCard();
+            var pending = _pendingFloatingUrl;
+            _pendingFloatingUrl = null;
+            if (!string.IsNullOrWhiteSpace(pending) && HasOverlayPermission())
+                StartFloatingBrowserService(pending);
+        }
+    }
+
+    private bool HasOverlayPermission() =>
+        !OperatingSystem.IsAndroidVersionAtLeast(23) || Android.Provider.Settings.CanDrawOverlays(this);
+
+    private void OnFloatingToggleClicked()
+    {
+        if (FloatingBrowserService.IsRunning)
+        {
+            var stopIntent = new Intent(this, typeof(FloatingBrowserService));
+            stopIntent.SetAction(FloatingBrowserService.ActionStop);
+            StartService(stopIntent);
+            return;
+        }
+
+        var url = _floatingUrlInput.Text ?? FloatingBrowserBookmarks.DefaultUrl;
+        OpenFloatingBrowserAt(url);
+    }
+
+    private void OpenFloatingBrowserAt(string rawUrl)
+    {
+        var normalized = FloatingBrowserBookmarks.NormalizeUrl(rawUrl) ?? FloatingBrowserBookmarks.DefaultUrl;
+        _floatingUrlInput.Text = normalized;
+
+        if (!HasOverlayPermission())
+        {
+            _pendingFloatingUrl = normalized;
+            Toast.MakeText(this, "Enable 'Display over other apps' to launch the floating browser.", ToastLength.Long)?.Show();
+            try
+            {
+                var permIntent = new Intent(
+                    Android.Provider.Settings.ActionManageOverlayPermission,
+                    Android.Net.Uri.Parse($"package:{PackageName}"));
+                StartActivityForResult(permIntent, RequestOverlayPermission);
+            }
+            catch
+            {
+                Toast.MakeText(this, "Open system Settings -> Apps -> Special access -> Display over other apps.", ToastLength.Long)?.Show();
+            }
+            return;
+        }
+
+        StartFloatingBrowserService(normalized);
+    }
+
+    private void StartFloatingBrowserService(string url)
+    {
+        var intent = new Intent(this, typeof(FloatingBrowserService));
+        intent.SetAction(FloatingBrowserService.IsRunning
+            ? FloatingBrowserService.ActionLoadUrl
+            : FloatingBrowserService.ActionStart);
+        intent.PutExtra(FloatingBrowserService.ExtraUrl, url);
+
+        if (OperatingSystem.IsAndroidVersionAtLeast(26))
+            StartForegroundService(intent);
+        else
+            StartService(intent);
+    }
+
+    private void HandleFloatingRunningChanged(bool _) =>
+        RunOnUiThread(RefreshFloatingBrowserCard);
+
+    private void RefreshFloatingBrowserCard()
+    {
+        var hasPerm = HasOverlayPermission();
+        var running = FloatingBrowserService.IsRunning;
+
+        if (!hasPerm)
+        {
+            _overlayPermStatusText.Text = "Overlay permission required · Tap Launch to enable";
+            _overlayPermStatusText.SetTextColor(AmberColor);
+        }
+        else if (running)
+        {
+            _overlayPermStatusText.Text = $"Active · {FloatingBrowserBookmarks.GetDisplayHost(FloatingBrowserService.CurrentUrl)}";
+            _overlayPermStatusText.SetTextColor(GreenColor);
+        }
+        else
+        {
+            _overlayPermStatusText.Text = "Overlay permission allowed · Ready";
+            _overlayPermStatusText.SetTextColor(GreenColor);
+        }
+
+        if (running)
+        {
+            _floatingToggleButton.Text = "Stop Floating Browser";
+            _floatingToggleButton.Background = MakeRoundedDrawable(AccentPink, AccentPink, 12);
+            _floatingToggleButton.SetTextColor(Color.White);
+        }
+        else
+        {
+            _floatingToggleButton.Text = hasPerm ? "Launch Floating Browser" : "Grant Permission & Launch";
+            _floatingToggleButton.Background = MakeRoundedDrawable(AccentCyan, AccentCyan, 12);
+            _floatingToggleButton.SetTextColor(Color.ParseColor("#081018"));
+        }
     }
 
     private async Task ImportSelectedResourceAsync(Android.Net.Uri uri)
