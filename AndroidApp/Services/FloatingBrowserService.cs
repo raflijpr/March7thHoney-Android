@@ -281,9 +281,9 @@ public sealed class FloatingBrowserService : Service
         var bubbleStack = new LinearLayout(this)
         {
             Orientation = Orientation.Vertical,
-            Gravity = GravityFlags.Center,
             LayoutParameters = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent)
         };
+        bubbleStack.SetGravity(GravityFlags.Center);
         var bubbleMain = new TextView(this) { Text = "SR", TextSize = 12f, Gravity = GravityFlags.Center };
         bubbleMain.SetTextColor(AccentCyan);
         bubbleMain.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
@@ -1106,7 +1106,7 @@ public sealed class FloatingBrowserService : Service
                     ? downloads
                     : (GetExternalFilesDir(Android.OS.Environment.DirectoryDownloads)?.AbsolutePath ?? FilesDir!.AbsolutePath);
                 Directory.CreateDirectory(targetDir);
-                var dest = Path.Combine(targetDir, sanitized);
+                var dest = System.IO.Path.Combine(targetDir, sanitized);
                 File.WriteAllBytes(dest, bytes);
             }
 
@@ -1718,10 +1718,10 @@ public sealed class FloatingBrowserService : Service
                     }
                     else
                     {
-                        var (sw, _) = owner.GetScreenSize();
-                        owner._bubbleX = (owner._bubbleX + owner.Dp(27)) < (sw / 2)
+                        var (screenW, _) = owner.GetScreenSize();
+                        owner._bubbleX = (owner._bubbleX + owner.Dp(27)) < (screenW / 2)
                             ? owner.Dp(8)
-                            : Math.Max(owner.Dp(8), sw - owner.Dp(62));
+                            : Math.Max(owner.Dp(8), screenW - owner.Dp(62));
                         owner._layoutParams.X = owner._bubbleX;
                         try { owner._windowManager.UpdateViewLayout(owner._rootContainer, owner._layoutParams); }
                         catch { /* ignore */ }
