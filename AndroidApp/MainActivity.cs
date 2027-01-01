@@ -408,12 +408,12 @@ public sealed class MainActivity : Activity
             Orientation = Orientation.Horizontal,
             LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         };
-        var openConfigBtn = MakeActionButton("Open Config", AccentCyan, Color.ParseColor("#081018"));
-        openConfigBtn.Click += (_, _) => _ = OpenConfigEditorAsync();
-        var openCfgLp = new LinearLayout.LayoutParams(0, Dp(44), 1f) { RightMargin = Dp(8) };
-        cfgPrimaryRow.AddView(openConfigBtn, openCfgLp);
+        var openFolderBtn = MakeActionButton("Open Folder", AccentCyan, Color.ParseColor("#081018"));
+        openFolderBtn.Click += (_, _) => OpenConfigFolder();
+        var openFolderLp = new LinearLayout.LayoutParams(0, Dp(44), 1f) { RightMargin = Dp(8) };
+        cfgPrimaryRow.AddView(openFolderBtn, openFolderLp);
 
-        _importConfigButton = MakeActionButton("Import File", SurfaceAltColor, TextPrimary, BorderColor);
+        _importConfigButton = MakeActionButton("Import Config", SurfaceAltColor, TextPrimary, BorderColor);
         _importConfigButton.Click += (_, _) => LaunchConfigPicker();
         cfgPrimaryRow.AddView(_importConfigButton, new LinearLayout.LayoutParams(0, Dp(44), 1f));
         var cfgPrimaryLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent);
@@ -425,14 +425,14 @@ public sealed class MainActivity : Activity
             Orientation = Orientation.Horizontal,
             LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent)
         };
-        var openFolderBtn = MakeSmallButton("Open Folder");
-        openFolderBtn.Click += (_, _) => OpenConfigFolder();
+        var editJsonBtn = MakeSmallButton("Edit JSON");
+        editJsonBtn.Click += (_, _) => _ = OpenConfigEditorAsync();
         var exportCfgBtn = MakeSmallButton("Export");
         exportCfgBtn.Click += (_, _) => LaunchConfigExportPicker();
         var copyCfgPathBtn = MakeSmallButton("Copy Path");
         copyCfgPathBtn.Click += (_, _) => CopyConfigPath();
 
-        cfgQuickRow.AddView(openFolderBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f) { RightMargin = Dp(6) });
+        cfgQuickRow.AddView(editJsonBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f) { RightMargin = Dp(6) });
         cfgQuickRow.AddView(exportCfgBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f) { RightMargin = Dp(6) });
         cfgQuickRow.AddView(copyCfgPathBtn, new LinearLayout.LayoutParams(0, Dp(36), 1f));
         cfgCard.AddView(cfgQuickRow);
@@ -1392,7 +1392,7 @@ public sealed class MainActivity : Activity
         }
         else
         {
-            _configStatusText.Text = "Not created yet · Tap Open Config to initialize.";
+            _configStatusText.Text = "Not created yet · Tap Edit JSON to initialize.";
             _configStatusText.SetTextColor(AmberColor);
         }
     }
