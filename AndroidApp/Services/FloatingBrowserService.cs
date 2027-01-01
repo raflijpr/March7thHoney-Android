@@ -278,20 +278,15 @@ public sealed class FloatingBrowserService : Service
         };
         _bubbleView.Background = MakeRoundedDrawable(SurfaceColor, AccentCyan, 99, 2);
 
-        var bubbleStack = new LinearLayout(this)
+        var bubbleIconLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent);
+        bubbleIconLp.SetMargins(Dp(2), Dp(2), Dp(2), Dp(2));
+        var bubbleIcon = new ImageView(this)
         {
-            Orientation = Orientation.Vertical,
-            LayoutParameters = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent)
+            LayoutParameters = bubbleIconLp
         };
-        bubbleStack.SetGravity(GravityFlags.Center);
-        var bubbleMain = new TextView(this) { Text = "SR", TextSize = 12f, Gravity = GravityFlags.Center };
-        bubbleMain.SetTextColor(AccentCyan);
-        bubbleMain.SetTypeface(Typeface.DefaultBold, TypefaceStyle.Bold);
-        var bubbleSub = new TextView(this) { Text = "Web", TextSize = 9f, Gravity = GravityFlags.Center };
-        bubbleSub.SetTextColor(TextSecondary);
-        bubbleStack.AddView(bubbleMain);
-        bubbleStack.AddView(bubbleSub);
-        _bubbleView.AddView(bubbleStack);
+        bubbleIcon.SetScaleType(ImageView.ScaleType.FitCenter);
+        bubbleIcon.SetImageResource(Resource.Drawable.ic_floating_bubble);
+        _bubbleView.AddView(bubbleIcon);
 
         _bubbleImportDot = new View(this)
         {
