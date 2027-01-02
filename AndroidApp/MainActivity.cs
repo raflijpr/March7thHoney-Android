@@ -857,7 +857,7 @@ public sealed class MainActivity : Activity
             : folderPath;
         Directory.CreateDirectory(targetDir);
 
-        var rel = Path.GetRelativePath(_workDir, targetDir).Replace('\\', '/');
+        var rel = System.IO.Path.GetRelativePath(_workDir, targetDir).Replace('\\', '/');
         var subPath = rel == "." ? string.Empty : $"/{rel.Trim('/')}";
 
         try
@@ -972,8 +972,8 @@ public sealed class MainActivity : Activity
         {
             pathLabel.Text = currentFolder;
             var atRoot = string.Equals(
-                Path.GetFullPath(currentFolder).TrimEnd(Path.DirectorySeparatorChar),
-                Path.GetFullPath(rootDir).TrimEnd(Path.DirectorySeparatorChar),
+                System.IO.Path.GetFullPath(currentFolder).TrimEnd(System.IO.Path.DirectorySeparatorChar),
+                System.IO.Path.GetFullPath(rootDir).TrimEnd(System.IO.Path.DirectorySeparatorChar),
                 StringComparison.Ordinal);
             upBtn.Enabled = !atRoot;
             listLayout.RemoveAllViews();
@@ -982,8 +982,8 @@ public sealed class MainActivity : Activity
             string[] files;
             try
             {
-                dirs = Directory.GetDirectories(currentFolder).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).ToArray();
-                files = Directory.GetFiles(currentFolder).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase).ToArray();
+                dirs = Directory.GetDirectories(currentFolder).OrderBy(System.IO.Path.GetFileName, StringComparer.OrdinalIgnoreCase).ToArray();
+                files = Directory.GetFiles(currentFolder).OrderBy(System.IO.Path.GetFileName, StringComparer.OrdinalIgnoreCase).ToArray();
             }
             catch (Exception ex)
             {
@@ -1005,7 +1005,7 @@ public sealed class MainActivity : Activity
 
             foreach (var dir in dirs)
             {
-                var name = Path.GetFileName(dir);
+                var name = System.IO.Path.GetFileName(dir);
                 var row = BuildFolderEntryRow($"[DIR]  {name}", "Open", AccentCyan, () =>
                 {
                     currentFolder = dir;
@@ -1016,7 +1016,7 @@ public sealed class MainActivity : Activity
 
             foreach (var file in files)
             {
-                var name = Path.GetFileName(file);
+                var name = System.IO.Path.GetFileName(file);
                 long size = 0;
                 try { size = new FileInfo(file).Length; }
                 catch { /* ignore */ }
@@ -1043,7 +1043,7 @@ public sealed class MainActivity : Activity
 
         upBtn.Click += (_, _) =>
         {
-            var parent = Path.GetDirectoryName(currentFolder);
+            var parent = System.IO.Path.GetDirectoryName(currentFolder);
             if (!string.IsNullOrEmpty(parent) && AssetBootstrapper.IsPathInsideDirectory(rootDir, parent))
             {
                 currentFolder = parent;
@@ -1137,7 +1137,7 @@ public sealed class MainActivity : Activity
 
     private void ShowTextEditorDialog(string filePath, string initialText, bool showExport)
     {
-        var fileName = Path.GetFileName(filePath);
+        var fileName = System.IO.Path.GetFileName(filePath);
         var container = new LinearLayout(this)
         {
             Orientation = Orientation.Vertical,
@@ -1263,7 +1263,7 @@ public sealed class MainActivity : Activity
             {
                 RefreshServerMeta();
                 _onFolderImported?.Invoke();
-                var folderName = Path.GetFileName(destination);
+                var folderName = System.IO.Path.GetFileName(destination);
                 var note = ServerForegroundService.CurrentState == ServerRuntimeState.Running
                     ? $"Imported {fileName} ({FormatFileSize(bytes)}) to {folderName}/. Restart server to apply."
                     : $"Imported {fileName} ({FormatFileSize(bytes)}) to {folderName}/.";
